@@ -161,7 +161,7 @@ def pie_de_pagina():
 # ---------------------------------------------------------------
 def pantalla_inicio():
     estilo.encabezado("GeoCuenca", "Consulte la forma, el relieve y el clima de cuencas hidrográficas. "
-                      "Cada dato indica de dónde sale, para que usted lo pueda verificar.")
+                      "Cada dato indica de dónde sale, para que usted lo pueda verificar.", clase="hc-portada")
 
     izq, _ = st.columns([3, 2])
     with izq:

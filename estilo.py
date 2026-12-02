@@ -46,11 +46,22 @@ CSS = """
 #MainMenu, footer { visibility: hidden; }
 .block-container { padding-top: 4.2rem; max-width: 1180px; }
 
+[data-testid="stAppViewContainer"] {
+  background: linear-gradient(rgba(243, 246, 245, 0.9), rgba(243, 246, 245, 0.9)),
+              url("app/static/fondo.jpg") center / cover fixed, #F3F6F5;
+}
+[data-testid="stHeader"] { background: transparent; }
+
 h1, h2, h3 { font-family: 'Archivo', sans-serif; font-stretch: 88%; letter-spacing: -0.01em; color: __PARAMO__; }
 
 .hc-hero {
   background: __PARAMO__ url("__CURVAS__") right center / cover no-repeat;
   border-radius: 18px; padding: 3rem 2.6rem 2.5rem; margin: 0.4rem 0 1.6rem;
+}
+.hc-hero.hc-portada {
+  background: linear-gradient(90deg, rgba(15, 59, 63, 0.94) 0%, rgba(15, 59, 63, 0.7) 45%, rgba(15, 59, 63, 0.1) 100%),
+              url("app/static/fondo.jpg") center 62% / cover no-repeat, __PARAMO__;
+  min-height: 300px; display: flex; flex-direction: column; justify-content: flex-end;
 }
 .hc-hero h1 { color: #FFFFFF; font-size: 3rem; font-weight: 800; line-height: 1.05; margin: 0 0 0.5rem; padding: 0; }
 .hc-hero p { color: #D7ECEF; font-size: 1.12rem; line-height: 1.5; max-width: 38rem; margin: 0; }
@@ -105,9 +116,9 @@ def aplicar():
     st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
 
 
-def encabezado(titulo, texto, dato=None):
+def encabezado(titulo, texto, dato=None, clase=""):
     extra = f"<span class='hc-dato'>{dato}</span>" if dato else ""
-    st.markdown(f"<section class='hc-hero'><h1>{titulo}</h1><p>{texto}</p>{extra}</section>",
+    st.markdown(f"<section class='hc-hero {clase}'><h1>{titulo}</h1><p>{texto}</p>{extra}</section>",
                 unsafe_allow_html=True)
 
 
