@@ -271,15 +271,15 @@
       "parametros": {
         "area": {
           "nombre": "Área",
-          "valor": 15.75,
+          "valor": null,
           "unidad": "km²",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Delimitación y análisis hipsométrico del equipo en QGIS (Reporte_Hipsometrico_Onzaga.xlsx, elaborado por Robinson Macea Blanco)",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-01",
-          "licencia": "Trabajo del equipo del proyecto",
-          "metodo": "Área acumulada a la cota máxima del reporte hipsométrico de QGIS: 15.748.451,6 m²."
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
         },
         "perimetro": {
           "nombre": "Perímetro",
@@ -343,15 +343,15 @@
         },
         "cota_min": {
           "nombre": "Cota mínima (punto de cierre)",
-          "valor": 2007,
+          "valor": null,
           "unidad": "m s.n.m.",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Delimitación y análisis hipsométrico del equipo en QGIS (Reporte_Hipsometrico_Onzaga.xlsx, elaborado por Robinson Macea Blanco)",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-01",
-          "licencia": "Trabajo del equipo del proyecto",
-          "metodo": "Menor cota registrada en el reporte hipsométrico de QGIS (2.007,5 m)."
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
         },
         "cota_max_cuenca": {
           "nombre": "Cota máxima de la cuenca",
@@ -648,8 +648,8 @@
         "lat": 6.34823,
         "lon": -72.81681,
         "radio_snap_m": 30,
-        "fuente": "Provisional: punto en el casco urbano de Onzaga ubicado con el Copernicus DEM (búsqueda desde 6.3442, -72.8175 con radio de 450 m). Su cuenca automática (144,01 km², cotas 1910–4177 m) NO es la del equipo en QGIS (15,75 km², cotas ≈1907–3107 m, la mitad del área por debajo de 2307 m). Falta el punto de cierre exacto usado en QGIS.",
-        "provisional": true
+        "fuente": "Punto en el casco urbano de Onzaga ubicado con el Copernicus DEM (búsqueda desde 6.3442, -72.8175 con radio de 450 m). Su cuenca (≈144 km², cotas 1910–4177 m) coincide con la delimitación del equipo en QGIS: según la tabla de atributos de la capa de la cuenca, el área se acerca a 144 km² (verificado por el equipo el 2 de diciembre de 2026).",
+        "provisional": false
       },
       "corriente_principal_nota": "Provisional: nombre por confirmar. Según la delimitación del equipo el río pasa por la vereda Chaguacá; el EOT de Onzaga (2000) describe en esta zona los ríos Chaguacá y Susa.",
       "hipsometria": {
@@ -706,9 +706,8 @@
         ],
         "integral": 0.2939,
         "cota_mediana": 2290.38,
-        "nota": "Según el reporte, la cota mínima ya acumula ≈0,84 km² (5,3 % del área); conviene verificar si el DEM tiene cotas por debajo de la primera clase, lo que cambiaría la integral."
-      },
-      "diagnostico_area": "Prueba de verificación (2 de diciembre de 2026). La curva hipsométrica del equipo se reproduce con la parte norte de la cuenca automática que queda dentro de un rectángulo: latitud mayor a 6,3006, longitud entre −72,8467 y −72,8167 (el borde oriental pasa por el punto de cierre). Esa parte mide 16,04 km², va de 1907 a 3107 m y difiere de la curva del equipo en máximo 1,1 puntos porcentuales en las 12 clases. Un corte solo por el sur no la reproduce (13,2 puntos). Esto es consistente con que el DEM usado en QGIS estuviera recortado y la delimitación quedara cortada en sus bordes; la cuenca completa hasta ese mismo cierre mide ≈144 km². Es evidencia fuerte, no una prueba: falta confirmar en QGIS comparando la extensión del DEM (Propiedades de la capa → Información → Extensión) con el límite de la cuenca."
+        "nota": "Atención: este reporte NO representa la cuenca completa. Da 15,75 km² y cotas de ≈1907 a 3107 m, mientras la cuenca del equipo mide ≈144 km² según su tabla de atributos. La curva del reporte coincide (diferencia máxima de 1,1 puntos porcentuales en sus 12 clases) con la parte de la cuenca dentro del rectángulo latitud ≥ 6,3006, longitud −72,8467 a −72,8167, lo que indica que el análisis hipsométrico se hizo sobre un DEM recortado. Para la cuenca completa, use la curva de la delimitación automática o rehaga el reporte en QGIS con el DEM completo."
+      }
     }
   ]
 }
