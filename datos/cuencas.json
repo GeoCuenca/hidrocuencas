@@ -707,7 +707,8 @@
         "integral": 0.2939,
         "cota_mediana": 2290.38,
         "nota": "Según el reporte, la cota mínima ya acumula ≈0,84 km² (5,3 % del área); conviene verificar si el DEM tiene cotas por debajo de la primera clase, lo que cambiaría la integral."
-      }
+      },
+      "diagnostico_area": "Prueba de verificación (2 de diciembre de 2026). La curva hipsométrica del equipo se reproduce con la parte norte de la cuenca automática que queda dentro de un rectángulo: latitud mayor a 6,3006, longitud entre −72,8467 y −72,8167 (el borde oriental pasa por el punto de cierre). Esa parte mide 16,04 km², va de 1907 a 3107 m y difiere de la curva del equipo en máximo 1,1 puntos porcentuales en las 12 clases. Un corte solo por el sur no la reproduce (13,2 puntos). Esto es consistente con que el DEM usado en QGIS estuviera recortado y la delimitación quedara cortada en sus bordes; la cuenca completa hasta ese mismo cierre mide ≈144 km². Es evidencia fuerte, no una prueba: falta confirmar en QGIS comparando la extensión del DEM (Propiedades de la capa → Información → Extensión) con el límite de la cuenca."
     }
   ]
 }
