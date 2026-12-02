@@ -613,8 +613,9 @@ def seccion_mapa(cuenca):
         st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
 
 
-COLORES_ORDEN = [[125, 190, 230], [70, 150, 215], [30, 110, 190], [15, 75, 160], [10, 50, 125],
-                 [6, 32, 90], [3, 18, 60], [0, 0, 40]]
+# Sobre el mapa base oscuro: del celeste suave (orden 1) al amarillo intenso (órdenes altos)
+COLORES_ORDEN = [[120, 200, 240], [60, 160, 255], [0, 210, 200], [120, 230, 90], [255, 220, 0],
+                 [255, 150, 0], [255, 70, 70], [255, 255, 255]]
 UMBRALES_RED = [0.05, 0.1, 0.25, 0.5, 1.0]
 
 
@@ -660,27 +661,23 @@ def seccion_red(cuenca):
     m4.metric("Frecuencia de cauces", f"{n_total / area:.2f} cauces/km²",
               help="Fs = número total de cauces / área (Horton, 1945).")
 
-    # Mapa: límite punteado como en QGIS, cauces por orden y número de orden en cada tramo
+    # Mapa: límite de la cuenca, una capa de cauces por orden y el número de orden en cada tramo
     poligono = [[lon, lat] for lat, lon in res["contorno"]]
-    tramos = [{"path": t["camino"], "orden": t["orden"],
-               "color": COLORES_ORDEN[min(t["orden"], len(COLORES_ORDEN)) - 1],
-               "ancho": 1 + 1.2 * (t["orden"] - 1)} for t in red["tramos"]]
-    capas = [
-        pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
-                  get_fill_color=[255, 255, 255, 70], get_line_color=[220, 50, 60], line_width_min_pixels=2,
-                  stroked=True, filled=True),
-        pdk.Layer("PathLayer", data=sorted(tramos, key=lambda t: t["orden"]), get_path="path",
-                  get_color="color", get_width="ancho", width_units="pixels", cap_rounded=True,
-                  joint_rounded=True, pickable=True),
-    ]
+    capas = [pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
+                       get_fill_color=[255, 255, 255, 40], get_line_color=[220, 50, 60],
+                       line_width_min_pixels=2, stroked=True, filled=True)]
+    for u in range(1, red["orden_max"] + 1):
+        datos_u = [{"path": t["camino"]} for t in red["tramos"] if t["orden"] == u]
+        capas.append(pdk.Layer("PathLayer", data=datos_u, get_path="path",
+                               get_color=COLORES_ORDEN[min(u, len(COLORES_ORDEN)) - 1],
+                               width_min_pixels=round(1 + 1.2 * (u - 1)), get_width=1))
     if con_numeros:
         muchos = len(red["tramos"]) > 400
         etiquetas = [{"pos": t["camino"][len(t["camino"]) // 2], "texto": str(t["orden"])}
                      for t in red["tramos"] if len(t["camino"]) > 1
                      and (not muchos or (t["orden"] >= 2 and t["longitud_km"] >= 0.8))]
         capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="pos", get_text="texto",
-                               get_size=12, get_color=[20, 20, 20], background=True,
-                               get_background_color=[255, 255, 255, 200], font_weight=700))
+                               get_size=13, get_color=[255, 255, 255]))
     lat_c, lon_c = res["cierre_ajustado"]
     capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}], get_position="[lon, lat]",
                            get_fill_color=[220, 38, 38], get_radius=80, radius_min_pixels=5))
@@ -691,7 +688,7 @@ def seccion_red(cuenca):
         layers=capas,
         initial_view_state=pdk.ViewState(latitude=(max(lats) + min(lats)) / 2, longitude=(max(lons) + min(lons)) / 2,
                                          zoom=max(8.0, min(15.0, math.log2(360 / extension) - 0.5))),
-        tooltip={"text": "Cauce de orden {orden}"}), height=640)
+        tooltip=False), height=640)
     leyenda = " ".join(
         f"<span style='display:inline-flex;align-items:center;gap:6px;margin-right:16px'>"
         f"<span style='display:inline-block;width:28px;height:{2 + 1.2 * (u - 1):.0f}px;"
