@@ -348,27 +348,35 @@ def fase_erosiva(hi):
 
 
 def seccion_hipsometria(cuenca, res):
-    hip = cuenca.get("hipsometria")
+    hip = cuenca.get("hipsometria") or {}
+    datos = hip.get("datos") or []
     curvas = []
-    if hip:
-        cotas = [x["cota"] for x in hip["datos"]]
-        acum = [x["area_acum_m2"] for x in hip["datos"]]
+    if datos:
+        cotas = [x["cota"] for x in datos]
+        acum = [x["area_acum_m2"] for x in datos]
         hmin, hmax, a_total = cotas[0], cotas[-1], acum[-1]
         for c, a in zip(cotas, acum):
-            curvas.append({"a/A": 1 - a / a_total, "h/H": (c - hmin) / (hmax - hmin), "Curva": "Equipo (QGIS)"})
+            curvas.append({"a/A": 1 - a / a_total, "h/H": (c - hmin) / (hmax - hmin), "Curva": "Equipo"})
     if res and res.get("curva_hipsometrica"):
         for h_rel, a_rel in res["curva_hipsometrica"]:
             curvas.append({"a/A": a_rel, "h/H": h_rel, "Curva": "Delimitación automática"})
-    if not curvas:
+    imagen = Path(__file__).parent / hip["imagen"] if hip.get("imagen") else None
+    hay_imagen = bool(imagen and imagen.exists())
+    if not curvas and not hip:
         return
     st.subheader("Curva hipsométrica")
-    st.line_chart(pd.DataFrame(curvas), x="a/A", y="h/H", color="Curva")
+    if hay_imagen:
+        st.image(str(imagen), caption=f'Curva hipsométrica elaborada por el equipo. Fuente: {hip["fuente"]}')
+    if curvas:
+        if hay_imagen:
+            st.caption("Comparación con la curva calculada sobre la delimitación automática:")
+        st.line_chart(pd.DataFrame(curvas), x="a/A", y="h/H", color="Curva")
     filas = []
     if hip:
-        filas.append({"Curva": "Equipo (QGIS)", "Integral hipsométrica": round(hip["integral"], 3),
+        filas.append({"Curva": "Equipo", "Integral hipsométrica": round(hip["integral"], 3),
                       "Fase del ciclo erosivo": fase_erosiva(hip["integral"]),
-                      "Cota mediana (m)": round(hip["cota_mediana"], 1),
-                      "Relieve (m)": round(hip["datos"][-1]["cota"] - hip["datos"][0]["cota"], 1)})
+                      "Cota mediana (m)": round(hip["cota_mediana"], 1) if hip.get("cota_mediana") else None,
+                      "Relieve (m)": round(datos[-1]["cota"] - datos[0]["cota"], 1) if datos else None})
     if res and res.get("integral_hipsometrica") is not None:
         filas.append({"Curva": "Delimitación automática", "Integral hipsométrica": round(res["integral_hipsometrica"], 3),
                       "Fase del ciclo erosivo": fase_erosiva(res["integral_hipsometrica"]),
@@ -379,7 +387,6 @@ def seccion_hipsometria(cuenca, res):
         st.caption(f'Equipo: {hip["fuente"]}. {hip.get("nota", "")}')
     st.caption("Automática: integral calculada como relación elevación-relieve (Pike y Wilson, 1971). "
                "Fases según Strahler (1952): juventud > 0,60; madurez 0,35–0,60; vejez < 0,35.")
-
 
 def panel_delimitacion(cuenca):
     pc = punto_de_cierre(cuenca)
