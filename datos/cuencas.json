@@ -99,6 +99,78 @@
           "licencia": null,
           "metodo": null
         },
+        "cota_max_cuenca": {
+          "nombre": "Cota máxima de la cuenca",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "altitud_media": {
+          "nombre": "Altitud media de la cuenca",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "pendiente_cuenca": {
+          "nombre": "Pendiente media de la cuenca",
+          "valor": null,
+          "unidad": "%",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_recta_cauce": {
+          "nombre": "Longitud en línea recta del cauce principal",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "numero_cauces": {
+          "nombre": "Número total de cauces",
+          "valor": null,
+          "unidad": "cauces",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "orden_cuenca": {
+          "nombre": "Orden de la cuenca (Strahler)",
+          "valor": null,
+          "unidad": "—",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
         "precipitacion_media_anual": {
           "nombre": "Precipitación media anual",
           "valor": null,
@@ -199,15 +271,15 @@
       "parametros": {
         "area": {
           "nombre": "Área",
-          "valor": 15.75,
+          "valor": null,
           "unidad": "km²",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Delimitación y análisis hipsométrico del equipo en QGIS (Reporte_Hipsometrico_Onzaga.xlsx, elaborado por Robinson Macea Blanco)",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-01",
-          "licencia": "Trabajo del equipo del proyecto",
-          "metodo": "Área acumulada a la cota máxima del reporte hipsométrico de QGIS: 15.748.451,6 m²."
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
         },
         "perimetro": {
           "nombre": "Perímetro",
@@ -271,15 +343,87 @@
         },
         "cota_min": {
           "nombre": "Cota mínima (punto de cierre)",
-          "valor": 2007,
+          "valor": null,
           "unidad": "m s.n.m.",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Delimitación y análisis hipsométrico del equipo en QGIS (Reporte_Hipsometrico_Onzaga.xlsx, elaborado por Robinson Macea Blanco)",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-01",
-          "licencia": "Trabajo del equipo del proyecto",
-          "metodo": "Menor cota registrada en el reporte hipsométrico de QGIS (2.007,5 m)."
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "cota_max_cuenca": {
+          "nombre": "Cota máxima de la cuenca",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "altitud_media": {
+          "nombre": "Altitud media de la cuenca",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "pendiente_cuenca": {
+          "nombre": "Pendiente media de la cuenca",
+          "valor": null,
+          "unidad": "%",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_recta_cauce": {
+          "nombre": "Longitud en línea recta del cauce principal",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "numero_cauces": {
+          "nombre": "Número total de cauces",
+          "valor": null,
+          "unidad": "cauces",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "orden_cuenca": {
+          "nombre": "Orden de la cuenca (Strahler)",
+          "valor": null,
+          "unidad": "—",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
         },
         "precipitacion_media_anual": {
           "nombre": "Precipitación media anual",
@@ -504,7 +648,7 @@
         "lat": 6.34823,
         "lon": -72.81681,
         "radio_snap_m": 30,
-        "fuente": "Provisional: punto en el casco urbano de Onzaga ubicado con el Copernicus DEM (búsqueda desde 6.3442, -72.8175 con radio de 450 m). Su cuenca automática (≈144 km²) NO coincide con la del equipo en QGIS (15,75 km²); falta el punto de cierre exacto usado en QGIS.",
+        "fuente": "Punto en el casco urbano de Onzaga, ubicado con el Copernicus DEM (búsqueda desde 6.3442, -72.8175 con radio de 450 m). La cuenca resultante tiene la misma forma, el mismo cierre y la misma cota de salida (≈1910 m) que la delimitación del equipo en QGIS, pero su área (144,01 km²) difiere de la del reporte hipsométrico (15,75 km²). Provisional hasta confirmar el área en QGIS.",
         "provisional": true
       },
       "corriente_principal_nota": "Provisional: nombre por confirmar. Según la delimitación del equipo el río pasa por la vereda Chaguacá; el EOT de Onzaga (2000) describe en esta zona los ríos Chaguacá y Susa.",
@@ -563,6 +707,14 @@
         "integral": 0.2939,
         "cota_mediana": 2290.38,
         "nota": "Según el reporte, la cota mínima ya acumula ≈0,84 km² (5,3 % del área); conviene verificar si el DEM tiene cotas por debajo de la primera clase, lo que cambiaría la integral."
+      },
+      "morfometria_equipo": {
+        "fuente": "Delimitación y análisis hipsométrico del equipo en QGIS (Reporte_Hipsometrico_Onzaga.xlsx, elaborado por Robinson Macea Blanco)",
+        "fecha_consulta": "2026-12-01",
+        "area_km2": 15.75,
+        "cota_min_m": 2007,
+        "cota_max_m": 3107,
+        "nota": "Valores del reporte hipsométrico de QGIS. La delimitación del equipo tiene la misma forma y el mismo punto de cierre que la automática (cierre a ≈1910 m), pero el reporte da 15,75 km² y cota máxima 3107 m, frente a 144,01 km² y 4177 m de la delimitación automática. La relación de áreas (≈9,1) es casi 3², lo que sugiere una diferencia en el tamaño de celda usado en el reporte. Pendiente de confirmar con $area/1000000 en la tabla de atributos de QGIS."
       }
     }
   ]
