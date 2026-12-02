@@ -1,0 +1,497 @@
+{
+  "_instrucciones": "Cada cuenca usa EXACTAMENTE la misma estructura. Para agregar una cuenca nueva, copie un bloque completo y cambie los valores. Todo parámetro debe llevar su fuente. Si aún no tiene el dato, deje valor en null.",
+  "cuencas": [
+    {
+      "id": "arboledas",
+      "nombre": "Cuenca de Arboledas",
+      "corriente_principal": null,
+      "municipio": "Arboledas",
+      "departamento": "Norte de Santander",
+      "pais": "Colombia",
+      "autoridad_ambiental": "Corponor",
+      "ubicacion": {
+        "lat": 7.64,
+        "lon": -72.8,
+        "nota": "Ubicación aproximada de la cabecera municipal, solo para centrar el mapa. Reemplazar por el punto de cierre de la cuenca."
+      },
+      "parametros": {
+        "area": {
+          "nombre": "Área",
+          "valor": null,
+          "unidad": "km²",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "perimetro": {
+          "nombre": "Perímetro",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_axial": {
+          "nombre": "Longitud axial",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_cauce": {
+          "nombre": "Longitud del cauce principal",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_total_cauces": {
+          "nombre": "Longitud total de cauces",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "cota_max": {
+          "nombre": "Cota máxima del cauce",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "cota_min": {
+          "nombre": "Cota mínima (punto de cierre)",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "precipitacion_media_anual": {
+          "nombre": "Precipitación media anual",
+          "valor": null,
+          "unidad": "mm",
+          "grupo": "clima",
+          "tipo": "oficial",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "temperatura_media": {
+          "nombre": "Temperatura media",
+          "valor": null,
+          "unidad": "°C",
+          "grupo": "clima",
+          "tipo": "oficial",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "radiacion_solar": {
+          "nombre": "Radiación solar media diaria",
+          "valor": null,
+          "unidad": "kWh/m²/día",
+          "grupo": "clima",
+          "tipo": "satelital",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        }
+      },
+      "referencias": [
+        {
+          "tema": "Estación IDEAM 1602005 (PM Arboledas)",
+          "dato": "Tipo / ubicación",
+          "valor": "Pluviométrica; 07°39' N, 72°48' O; 925 m s.n.m.; instalada 1958-05",
+          "fuente": "Minambiente (2009). Estado actual del páramo de Santurbán, Cap. 3, Tabla 3.1",
+          "ubicacion": "Tabla 3.1, p. 26",
+          "enlace": "https://santurban.minambiente.gov.co/images/Pdf_santurban/antecedentes/Estado-Actual-Paramo-Santurban_Capitulo3.pdf",
+          "fecha_consulta": "2026-12-01",
+          "nota": "Su serie de precipitación se descarga en el DHIME del IDEAM con el código 1602005"
+        },
+        {
+          "tema": "Río Arboledas",
+          "dato": "Nacimiento y desembocadura",
+          "valor": "Nace a 3.600 m s.n.m. y desemboca en el río Zulia a 800 m (vereda La Meseta, Cucutilla)",
+          "fuente": "Gobernación de Norte de Santander. Inventario de especies dulceacuícolas nativas",
+          "ubicacion": "p. 16",
+          "enlace": "https://acuicultura.nortedesantander.gov.co/wp-content/uploads/2025/08/5.-29-07-23-Inventario-de-especies-dulceacuicolas-nativas-Norte-de-Santander.-comprimido-2.pdf",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Cuenca del río Zulia (1602)",
+          "dato": "Área total de la cuenca mayor",
+          "valor": "348.418,05 ha; el río Arboledas es uno de sus afluentes principales",
+          "fuente": "Corponor (2019). Actualización del POMCA del río Zulia – Fase Diagnóstico, Caracterización básica",
+          "ubicacion": "Cap. 2",
+          "enlace": "https://corponor.gov.co/publica_recursos/pomca/2019/zulia/2.FASE.DIAGNOSTICO.ZULIA.Final.pdf/02_CaractBasicaCuenca_Zulia_1602_vf_CORPONOR.pdf",
+          "fecha_consulta": "2026-12-01",
+          "nota": "Es la cuenca MAYOR, no la del río Arboledas"
+        }
+      ],
+      "punto_cierre": null
+    },
+    {
+      "id": "onzaga",
+      "nombre": "Cuenca de Onzaga",
+      "corriente_principal": null,
+      "municipio": "Onzaga",
+      "departamento": "Santander",
+      "pais": "Colombia",
+      "autoridad_ambiental": "CAS",
+      "ubicacion": {
+        "lat": 6.32183,
+        "lon": -72.82781,
+        "nota": "Punto de referencia de la cuenca indicado por el equipo: 6°19'18.6\" N, 72°49'40.1\" O (~2085 m s.n.m.)."
+      },
+      "parametros": {
+        "area": {
+          "nombre": "Área",
+          "valor": null,
+          "unidad": "km²",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "perimetro": {
+          "nombre": "Perímetro",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_axial": {
+          "nombre": "Longitud axial",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_cauce": {
+          "nombre": "Longitud del cauce principal",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "longitud_total_cauces": {
+          "nombre": "Longitud total de cauces",
+          "valor": null,
+          "unidad": "km",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "cota_max": {
+          "nombre": "Cota máxima del cauce",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "cota_min": {
+          "nombre": "Cota mínima (punto de cierre)",
+          "valor": null,
+          "unidad": "m s.n.m.",
+          "grupo": "morfometria",
+          "tipo": "calculado",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        },
+        "precipitacion_media_anual": {
+          "nombre": "Precipitación media anual",
+          "valor": 1216,
+          "unidad": "mm",
+          "grupo": "clima",
+          "tipo": "oficial",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP, §7.6.1, p. 30",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "licencia": "Documento público (Ley 1712 de 2014); citar la fuente",
+          "metodo": "Promedio 1975–1994 de la estación IDEAM del casco urbano, según el EOT. Ojo: el EOT Resumen (2002, p. 9) reporta 1.634 mm como media municipal. Valor puntual de estación, no promedio areal de la cuenca."
+        },
+        "temperatura_media": {
+          "nombre": "Temperatura media",
+          "valor": 17.5,
+          "unidad": "°C",
+          "grupo": "clima",
+          "tipo": "oficial",
+          "fuente": "Municipio de Onzaga (2002). Esquema de Ordenamiento Territorial – Documento Resumen. Repositorio ESAP, p. 11",
+          "enlace": "https://repositoriocdim.esap.edu.co/bitstream/handle/20.500.14471/23610/28083-1.pdf?sequence=1&isAllowed=y",
+          "fecha_consulta": "2026-12-01",
+          "licencia": "Documento público (Ley 1712 de 2014); citar la fuente",
+          "metodo": "Temperatura media anual del casco urbano (≈1.950 m s.n.m.) según el EOT. El EOT indica un gradiente de 0,60 °C por cada 100 m."
+        },
+        "radiacion_solar": {
+          "nombre": "Radiación solar media diaria",
+          "valor": null,
+          "unidad": "kWh/m²/día",
+          "grupo": "clima",
+          "tipo": "satelital",
+          "fuente": null,
+          "enlace": null,
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
+        }
+      },
+      "referencias": [
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Área",
+          "valor": "9.870 ha",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Perímetro",
+          "valor": "50.496 m",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Longitud del eje central",
+          "valor": "24,5 km (≈25 km en el texto, §7.4)",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Altitud media",
+          "valor": "1.600 m s.n.m.",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Pendiente media",
+          "valor": "65 %",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Caudal",
+          "valor": "15,8 m³/s",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Onzaga",
+          "dato": "Origen",
+          "valor": "Se forma en el casco urbano (≈1.950 m) por la unión de los ríos Chaguacá y Susa y la quebrada Siachía",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "§7.5.6, p. 28",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Susa",
+          "dato": "Área",
+          "valor": "13.919 ha (tabla) / ≈14.000 ha (texto)",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "§7.5.2 p. 26; tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": "El documento tiene diferencia entre texto y tabla"
+        },
+        {
+          "tema": "Microcuenca río Susa",
+          "dato": "Perímetro",
+          "valor": "52.761 m",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Susa",
+          "dato": "Cauce principal",
+          "valor": "≈21 km; nace a ≈3.800 m y se une al Chaguacá a ≈2.000 m",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "§7.5.2, p. 26",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Susa",
+          "dato": "Pendiente media / altitud media / caudal",
+          "valor": "60 % / 2.800 m / 9,2 m³/s",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Chaguacá",
+          "dato": "Área",
+          "valor": "7.282 ha (tabla) / 7.231 ha (texto)",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "§7.5.3 p. 26; tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": "El documento tiene diferencia entre texto y tabla"
+        },
+        {
+          "tema": "Microcuenca río Chaguacá",
+          "dato": "Perímetro",
+          "valor": "21.446 m",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Chaguacá",
+          "dato": "Cauce principal",
+          "valor": "≈17 km; nace en la Laguna Tapada a 3.800 m",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "§7.5.3, pp. 26–27",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca río Chaguacá",
+          "dato": "Pendiente media / altitud media / caudal",
+          "valor": "60 % / 2.800 m / 5,3 m³/s",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Microcuenca quebrada Siachía",
+          "dato": "Área",
+          "valor": "2.644 ha",
+          "fuente": "Municipio de Onzaga (2000). E.O.T. Diagnóstico Ambiental Onzaga. Repositorio ESAP",
+          "ubicacion": "§7.5.5 p. 28; tabla p. 29",
+          "enlace": "https://repositoriocdim.esap.edu.co/server/api/core/bitstreams/cc98ec2d-ca38-44b9-b8a5-20733674a6b1/content",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Municipio de Onzaga",
+          "dato": "Precipitación media municipal",
+          "valor": "1.634 mm/año",
+          "fuente": "Municipio de Onzaga (2002). Esquema de Ordenamiento Territorial – Documento Resumen. Repositorio ESAP",
+          "ubicacion": "p. 9",
+          "enlace": "https://repositoriocdim.esap.edu.co/bitstream/handle/20.500.14471/23610/28083-1.pdf?sequence=1&isAllowed=y",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        },
+        {
+          "tema": "Municipio de Onzaga",
+          "dato": "Gradiente térmico",
+          "valor": "0,60 °C por cada 100 m",
+          "fuente": "Municipio de Onzaga (2002). Esquema de Ordenamiento Territorial – Documento Resumen. Repositorio ESAP",
+          "ubicacion": "p. 11",
+          "enlace": "https://repositoriocdim.esap.edu.co/bitstream/handle/20.500.14471/23610/28083-1.pdf?sequence=1&isAllowed=y",
+          "fecha_consulta": "2026-12-01",
+          "nota": ""
+        }
+      ],
+      "punto_cierre": {
+        "lat": 6.32183,
+        "lon": -72.82781,
+        "fuente": "Punto de cierre indicado por el equipo: 6°19'18.6\" N, 72°49'40.1\" O (~2085 m s.n.m.)"
+      }
+    }
+  ]
+}
