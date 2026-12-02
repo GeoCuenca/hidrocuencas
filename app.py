@@ -38,6 +38,12 @@ st.set_page_config(page_title="GeoCuenca", page_icon="💧", layout="wide",
 
 estilo.aplicar()
 
+if st.query_params.get("diag"):  # herramienta temporal de verificación (se retira después)
+    import diag
+    importlib.reload(diag)
+    diag.run()
+    st.stop()
+
 ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
 
 
