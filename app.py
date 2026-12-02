@@ -20,6 +20,7 @@ import pandas as pd
 import streamlit as st
 
 import calculos
+import estilo
 
 # ---------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILO
@@ -27,31 +28,7 @@ import calculos
 st.set_page_config(page_title="HidroCuencas", page_icon="💧", layout="wide",
                    initial_sidebar_state="collapsed")
 
-st.markdown(
-    """
-    <style>
-    /* Sin barra lateral: toda la pantalla para el contenido */
-    [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
-    [data-testid="collapsedControl"] { display: none; }
-    #MainMenu, footer { visibility: hidden; }
-    .block-container { padding-top: 2rem; max-width: 1250px; }
-
-    /* Portada */
-    .hero { text-align: center; padding: 2.5rem 1rem 1.5rem 1rem; }
-    .hero h1 { font-size: 3.2rem; margin-bottom: .3rem; }
-    .hero p  { font-size: 1.25rem; color: #6b7280; margin: 0; }
-
-    /* Tarjetas */
-    .tarjeta-icono  { font-size: 3rem; text-align: center; margin-top: .5rem; }
-    .tarjeta-titulo { font-size: 1.5rem; font-weight: 700; text-align: center; margin: .3rem 0; }
-    .tarjeta-texto  { text-align: center; color: #6b7280; min-height: 3rem; }
-
-    /* Botones grandes */
-    div.stButton > button { min-height: 3rem; font-size: 1.05rem; font-weight: 600; }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+estilo.aplicar()
 
 ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
 
@@ -164,12 +141,10 @@ def calcular_indices(cuenca):
 
 
 def pie_de_pagina():
-    st.markdown("---")
-    st.caption(
-        "Proyecto académico sin ánimo de lucro — Hidrología, Universidad de Pamplona. "
-        "Los datos pertenecen a sus respectivas entidades (IDEAM, Corponor, CAS, municipios de Arboledas y Onzaga, "
-        "ESA/Copernicus, NASA). "
-        "Uso no comercial. Cada valor indica su fuente para que pueda ser verificado."
+    estilo.pie(
+        "HidroCuencas es un proyecto académico sin ánimo de lucro de la asignatura de Hidrología, Universidad de "
+        "Pamplona. Los datos pertenecen a sus entidades (IDEAM, Corponor, CAS, municipios de Arboledas y Onzaga, "
+        "ESA/Copernicus y NASA) y se usan sin fines comerciales. Cada valor indica su fuente para que pueda verificarse."
     )
 
 
@@ -177,17 +152,14 @@ def pie_de_pagina():
 # 4. PANTALLA 1 — INICIO: elegir la cuenca
 # ---------------------------------------------------------------
 def pantalla_inicio():
-    st.markdown(
-        "<div class='hero'><h1>💧 HidroCuencas</h1>"
-        "<p>Consulta trazable de parámetros morfométricos e hidroclimáticos de cuencas hidrográficas</p></div>",
-        unsafe_allow_html=True,
-    )
+    estilo.encabezado("HidroCuencas", "Consulte la forma, el relieve y el clima de cuencas hidrográficas. "
+                      "Cada dato indica de dónde sale, para que usted lo pueda verificar.")
 
-    _, centro, _ = st.columns([1, 2, 1])
-    with centro:
-        busqueda = st.text_input("Buscar", placeholder="🔎 Buscar cuenca por nombre, municipio o departamento",
+    izq, _ = st.columns([3, 2])
+    with izq:
+        busqueda = st.text_input("Buscar cuenca", placeholder="Buscar por nombre, municipio o departamento",
                                  label_visibility="collapsed").strip().lower()
-    st.write("")
+    st.subheader("Cuencas disponibles")
 
     lista = [c for c in cuencas
              if busqueda in f'{c["nombre"]} {c["municipio"]} {c["departamento"]} {c["pais"]}'.lower()]
@@ -201,15 +173,12 @@ def pantalla_inicio():
         cols = st.columns(2) if len(grupo) == 2 else st.columns([1, 2, 1])[1:2]
         for col, c in zip(cols, grupo):
             with col:
-                with st.container(border=True, height=300):
-                    st.markdown(
-                        f"<div class='tarjeta-icono'>🏞️</div>"
-                        f"<div class='tarjeta-titulo'>{c['nombre']}</div>"
-                        f"<div class='tarjeta-texto'>📍 {c['municipio']}, {c['departamento']} — {c['pais']}<br>"
-                        f"🏛️ Autoridad ambiental: {c['autoridad_ambiental']}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    st.button("Seleccionar cuenca →", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
+                with st.container(border=True, height=260):
+                    estilo.tarjeta("🏞️", c["nombre"],
+                                   f"{c['municipio']}, {c['departamento']} ({c['pais']})<br>"
+                                   f"Autoridad ambiental: {c['autoridad_ambiental']}<br>"
+                                   f"Corriente principal: {c.get('corriente_principal') or 'por definir'}")
+                    st.button("Ver cuenca", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
                               type="primary", use_container_width=True)
     pie_de_pagina()
 
@@ -217,24 +186,26 @@ def pantalla_inicio():
 # ---------------------------------------------------------------
 # 5. PANTALLA 2 — MENÚ: elegir qué consultar
 # ---------------------------------------------------------------
+ACCIONES = {"morfometria": "Ver morfometría", "clima": "Ver clima", "mapa": "Ver mapa",
+            "calculadora": "Usar calculadora", "documentos": "Ver documentos", "fuentes": "Ver fuentes"}
+
+
 def barra_superior(cuenca, con_menu=False):
-    c1, c2, c3 = st.columns([1.2, 1.2, 5])
-    c1.button("⌂ Inicio", on_click=ir, use_container_width=True)
+    c1, c2, _ = st.columns([1.4, 1.8, 4])
+    c1.button("← Todas las cuencas", on_click=ir, type="tertiary")
     if con_menu:
-        c2.button("← Menú de la cuenca", on_click=ir, args=(cuenca["id"],), use_container_width=True)
+        c2.button(f"← Menú de {cuenca['municipio']}", on_click=ir, args=(cuenca["id"],), type="tertiary")
 
 
 def pantalla_menu(cuenca):
     barra_superior(cuenca)
-    st.markdown(
-        f"<div class='hero'><h1>🏞️ {cuenca['nombre']}</h1>"
-        f"<p>{cuenca['municipio']}, {cuenca['departamento']} — {cuenca['pais']}</p></div>",
-        unsafe_allow_html=True,
-    )
-    if cuenca.get("corriente_principal"):
-        nota = cuenca.get("corriente_principal_nota", "")
-        st.caption(f'Corriente principal: **{cuenca["corriente_principal"]}**' + (f" — 🟠 {nota}" if nota else ""))
-    st.subheader("¿Qué desea consultar?")
+    estilo.encabezado(cuenca["nombre"],
+                      f"Municipio de {cuenca['municipio']}, {cuenca['departamento']} ({cuenca['pais']}). "
+                      f"Autoridad ambiental: {cuenca['autoridad_ambiental']}.",
+                      f"Corriente principal: {cuenca['corriente_principal']}" if cuenca.get("corriente_principal") else None)
+    if cuenca.get("corriente_principal_nota"):
+        st.caption(f'🟠 {cuenca["corriente_principal_nota"]}')
+    st.subheader("¿Qué quiere consultar?")
 
     claves = list(SECCIONES)
     for i in range(0, len(claves), 3):
@@ -242,14 +213,9 @@ def pantalla_menu(cuenca):
         for col, clave in zip(cols, claves[i:i + 3]):
             icono, titulo, texto = SECCIONES[clave]
             with col:
-                with st.container(border=True, height=260):
-                    st.markdown(
-                        f"<div class='tarjeta-icono'>{icono}</div>"
-                        f"<div class='tarjeta-titulo'>{titulo}</div>"
-                        f"<div class='tarjeta-texto'>{texto}</div>",
-                        unsafe_allow_html=True,
-                    )
-                    st.button("Abrir", key=f"sec_{clave}", on_click=ir, args=(cuenca["id"], clave),
+                with st.container(border=True, height=235):
+                    estilo.tarjeta(icono, titulo, texto)
+                    st.button(ACCIONES[clave], key=f"sec_{clave}", on_click=ir, args=(cuenca["id"], clave),
                               type="primary", use_container_width=True)
     pie_de_pagina()
 
@@ -736,8 +702,7 @@ FUNCIONES_SECCION = {
 def pantalla_seccion(cuenca, clave):
     barra_superior(cuenca, con_menu=True)
     icono, titulo, _ = SECCIONES[clave]
-    st.title(f"{icono} {titulo}")
-    st.caption(f'{cuenca["nombre"]} · {cuenca["municipio"]}, {cuenca["departamento"]} — {cuenca["pais"]}')
+    estilo.titulo_seccion(icono, titulo, f'{cuenca["nombre"]}, {cuenca["municipio"]} ({cuenca["departamento"]})')
     FUNCIONES_SECCION[clave](cuenca)
     pie_de_pagina()
 
