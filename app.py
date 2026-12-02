@@ -1,0 +1,557 @@
+"""
+app.py — HidroCuencas
+---------------------
+Página web para consultar los datos principales de cuencas hidrográficas,
+con la fuente de cada dato para que se pueda verificar.
+
+Navegación en 3 pantallas (cada una ocupa toda la ventana):
+    1. INICIO   -> se elige la cuenca
+    2. MENÚ     -> se elige qué consultar (morfometría, clima, mapa...)
+    3. SECCIÓN  -> se muestran los datos
+
+Ejecutar con:   streamlit run app.py
+"""
+
+import json
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+import calculos
+
+# ---------------------------------------------------------------
+# 1. CONFIGURACIÓN Y ESTILO
+# ---------------------------------------------------------------
+st.set_page_config(page_title="HidroCuencas", page_icon="💧", layout="wide",
+                   initial_sidebar_state="collapsed")
+
+st.markdown(
+    """
+    <style>
+    /* Sin barra lateral: toda la pantalla para el contenido */
+    [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+    [data-testid="collapsedControl"] { display: none; }
+    #MainMenu, footer { visibility: hidden; }
+    .block-container { padding-top: 2rem; max-width: 1250px; }
+
+    /* Portada */
+    .hero { text-align: center; padding: 2.5rem 1rem 1.5rem 1rem; }
+    .hero h1 { font-size: 3.2rem; margin-bottom: .3rem; }
+    .hero p  { font-size: 1.25rem; color: #6b7280; margin: 0; }
+
+    /* Tarjetas */
+    .tarjeta-icono  { font-size: 3rem; text-align: center; margin-top: .5rem; }
+    .tarjeta-titulo { font-size: 1.5rem; font-weight: 700; text-align: center; margin: .3rem 0; }
+    .tarjeta-texto  { text-align: center; color: #6b7280; min-height: 3rem; }
+
+    /* Botones grandes */
+    div.stButton > button { min-height: 3rem; font-size: 1.05rem; font-weight: 600; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
+
+SECCIONES = {
+    "morfometria": ("📐", "Morfometría", "Área, perímetro, Kc, Kf, pendiente y tiempo de concentración"),
+    "clima": ("🌦️", "Clima", "Precipitación, temperatura y radiación solar"),
+    "mapa": ("🗺️", "Mapa", "Ubicación y límite de la cuenca"),
+    "calculadora": ("🧮", "Calculadora", "Cálculos hidrológicos con sus propios datos"),
+    "documentos": ("📄", "Información documental", "Datos publicados en EOT, POMCA y estudios oficiales"),
+    "fuentes": ("📚", "Fuentes y metodología", "De dónde sale cada dato y bajo qué licencia"),
+}
+
+
+# ---------------------------------------------------------------
+# 2. DATOS (todo sale de datos/cuencas.json)
+# ---------------------------------------------------------------
+RUTA_DATOS = Path(__file__).parent / "datos" / "cuencas.json"
+
+
+@st.cache_data
+def cargar_cuencas(fecha_modificacion):
+    # fecha_modificacion hace que, si se edita el JSON, se vuelva a leer automáticamente
+    with open(RUTA_DATOS, encoding="utf-8") as f:
+        return json.load(f)["cuencas"]
+
+
+cuencas = cargar_cuencas(RUTA_DATOS.stat().st_mtime)
+por_id = {c["id"]: c for c in cuencas}
+
+# Estado de navegación (se guarda mientras el navegador esté abierto)
+st.session_state.setdefault("cuenca_id", None)
+st.session_state.setdefault("seccion", None)
+
+
+def ir(cuenca_id=None, seccion=None):
+    st.session_state.cuenca_id = cuenca_id
+    st.session_state.seccion = seccion
+
+
+# ---------------------------------------------------------------
+# 3. FUNCIONES DE APOYO
+# ---------------------------------------------------------------
+def valor(cuenca, clave):
+    p = cuenca["parametros"].get(clave)
+    return p["valor"] if p else None
+
+
+def texto_valor(p):
+    return "Pendiente" if p is None or p["valor"] is None else f'{p["valor"]} {p["unidad"]}'
+
+
+def ficha_fuente(p):
+    if p["valor"] is None:
+        st.warning("Dato aún no cargado. No se muestra ningún valor hasta tener una fuente verificable.")
+    st.write(f'**Fuente:** {p["fuente"] or "—"}')
+    if p["enlace"]:
+        st.write(f'**Enlace para verificar:** [{p["enlace"]}]({p["enlace"]})')
+    st.write(f'**Fecha de consulta:** {p["fecha_consulta"] or "—"}')
+    st.write(f'**Licencia:** {p["licencia"] or "—"}')
+    st.write(f'**Método:** {p["metodo"] or "—"}')
+
+
+def mostrar_parametro(p):
+    col1, col2 = st.columns([2, 3])
+    with col1:
+        st.metric(p["nombre"], texto_valor(p))
+    with col2:
+        with st.expander(f'ⓘ Ver fuente — {ETIQUETA_TIPO.get(p["tipo"], p["tipo"])}'):
+            ficha_fuente(p)
+
+
+def calcular_indices(cuenca):
+    A, P = valor(cuenca, "area"), valor(cuenca, "perimetro")
+    La, Lc = valor(cuenca, "longitud_axial"), valor(cuenca, "longitud_cauce")
+    Lt = valor(cuenca, "longitud_total_cauces")
+    Hmax, Hmin = valor(cuenca, "cota_max"), valor(cuenca, "cota_min")
+    filas = []
+
+    def fila(nombre, r, unidad, requiere, interp=""):
+        if r is None:
+            filas.append({"Índice": nombre, "Valor": None, "Unidad": unidad, "Fórmula": "—",
+                          "Referencia": f"Requiere: {requiere}", "Interpretación": ""})
+        else:
+            filas.append({"Índice": nombre, "Valor": r["valor"], "Unidad": r.get("unidad", unidad),
+                          "Fórmula": r["formula"], "Referencia": r["referencia"], "Interpretación": interp})
+
+    kc = calculos.coeficiente_compacidad(P, A) if A and P else None
+    fila("Coeficiente de compacidad (Kc)", kc, "—", "área y perímetro",
+         calculos.interpretar_kc(kc["valor"]) if kc else "")
+    fila("Factor de forma (Kf)", calculos.factor_forma(A, La) if A and La else None, "—",
+         "área y longitud axial")
+    fila("Densidad de drenaje (Dd)", calculos.densidad_drenaje(Lt, A) if A and Lt else None, "km/km²",
+         "área y longitud total de cauces")
+    s = None
+    if Lc and Hmax is not None and Hmin is not None and Hmax > Hmin:
+        s = calculos.pendiente_cauce(Hmax, Hmin, Lc)
+    fila("Pendiente del cauce principal", s, "m/m", "longitud del cauce y cotas")
+    fila("Tiempo de concentración — Kirpich", calculos.tc_kirpich(Lc, s["valor"]) if s else None, "h",
+         "longitud del cauce y cotas")
+    fila("Tiempo de concentración — Témez", calculos.tc_temez(Lc, s["valor"]) if s else None, "h",
+         "longitud del cauce y cotas")
+    return filas
+
+
+def pie_de_pagina():
+    st.markdown("---")
+    st.caption(
+        "Proyecto académico sin ánimo de lucro — Hidrología, Universidad de Pamplona. "
+        "Los datos pertenecen a sus respectivas entidades (IDEAM, IGAC, Corponor, CAS, HydroSHEDS, NASA). "
+        "Uso no comercial. Cada valor indica su fuente para que pueda ser verificado."
+    )
+
+
+# ---------------------------------------------------------------
+# 4. PANTALLA 1 — INICIO: elegir la cuenca
+# ---------------------------------------------------------------
+def pantalla_inicio():
+    st.markdown(
+        "<div class='hero'><h1>💧 HidroCuencas</h1>"
+        "<p>Consulta trazable de parámetros morfométricos e hidroclimáticos de cuencas hidrográficas</p></div>",
+        unsafe_allow_html=True,
+    )
+
+    _, centro, _ = st.columns([1, 2, 1])
+    with centro:
+        busqueda = st.text_input("Buscar", placeholder="🔎 Buscar cuenca por nombre, municipio o departamento",
+                                 label_visibility="collapsed").strip().lower()
+    st.write("")
+
+    lista = [c for c in cuencas
+             if busqueda in f'{c["nombre"]} {c["municipio"]} {c["departamento"]} {c["pais"]}'.lower()]
+    if not lista:
+        st.warning("No se encontró ninguna cuenca con ese criterio.")
+        return
+
+    # Tarjetas grandes: 2 por fila (se centran si hay una sola)
+    for i in range(0, len(lista), 2):
+        grupo = lista[i:i + 2]
+        cols = st.columns(2) if len(grupo) == 2 else st.columns([1, 2, 1])[1:2]
+        for col, c in zip(cols, grupo):
+            with col:
+                with st.container(border=True, height=300):
+                    st.markdown(
+                        f"<div class='tarjeta-icono'>🏞️</div>"
+                        f"<div class='tarjeta-titulo'>{c['nombre']}</div>"
+                        f"<div class='tarjeta-texto'>📍 {c['municipio']}, {c['departamento']} — {c['pais']}<br>"
+                        f"🏛️ Autoridad ambiental: {c['autoridad_ambiental']}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.button("Seleccionar cuenca →", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
+                              type="primary", use_container_width=True)
+    pie_de_pagina()
+
+
+# ---------------------------------------------------------------
+# 5. PANTALLA 2 — MENÚ: elegir qué consultar
+# ---------------------------------------------------------------
+def barra_superior(cuenca, con_menu=False):
+    c1, c2, c3 = st.columns([1.2, 1.2, 5])
+    c1.button("⌂ Inicio", on_click=ir, use_container_width=True)
+    if con_menu:
+        c2.button("← Menú de la cuenca", on_click=ir, args=(cuenca["id"],), use_container_width=True)
+
+
+def pantalla_menu(cuenca):
+    barra_superior(cuenca)
+    st.markdown(
+        f"<div class='hero'><h1>🏞️ {cuenca['nombre']}</h1>"
+        f"<p>{cuenca['municipio']}, {cuenca['departamento']} — {cuenca['pais']}</p></div>",
+        unsafe_allow_html=True,
+    )
+    st.subheader("¿Qué desea consultar?")
+
+    claves = list(SECCIONES)
+    for i in range(0, len(claves), 3):
+        cols = st.columns(3)
+        for col, clave in zip(cols, claves[i:i + 3]):
+            icono, titulo, texto = SECCIONES[clave]
+            with col:
+                with st.container(border=True, height=260):
+                    st.markdown(
+                        f"<div class='tarjeta-icono'>{icono}</div>"
+                        f"<div class='tarjeta-titulo'>{titulo}</div>"
+                        f"<div class='tarjeta-texto'>{texto}</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.button("Abrir", key=f"sec_{clave}", on_click=ir, args=(cuenca["id"], clave),
+                              type="primary", use_container_width=True)
+    pie_de_pagina()
+
+
+# ---------------------------------------------------------------
+# 6. PANTALLA 3 — SECCIONES
+# ---------------------------------------------------------------
+# ---------- Delimitación automática (Copernicus DEM) ----------
+@st.cache_data(show_spinner=False, max_entries=20)
+def delimitar_cache(lat, lon):
+    import delineacion
+    return delineacion.delimitar(lat, lon, radio_snap_m=90)
+
+
+def punto_de_cierre(cuenca):
+    """Punto elegido en esta sesión, o el guardado en cuencas.json."""
+    elegido = st.session_state.get(f'cierre_{cuenca["id"]}')
+    if elegido:
+        return elegido
+    pc = cuenca.get("punto_cierre")
+    return (pc["lat"], pc["lon"]) if pc else None
+
+
+def resultado_automatico(cuenca, mostrar_errores=True):
+    punto = punto_de_cierre(cuenca)
+    if not punto:
+        return None
+    try:
+        with st.spinner("Descargando el DEM y delimitando la cuenca… (la primera vez puede tardar 1–2 minutos)"):
+            return delimitar_cache(round(punto[0], 6), round(punto[1], 6))
+    except ImportError:
+        if mostrar_errores:
+            st.error("Falta instalar la librería **rasterio**. En la terminal ejecute:  `pip install rasterio`  "
+                     "y vuelva a abrir la página.")
+    except Exception as e:  # sin internet, punto fuera de cobertura, etc.
+        if mostrar_errores:
+            st.error(f"No se pudo delimitar la cuenca automáticamente: {e}")
+    return None
+
+
+def cuenca_con_automatico(cuenca, res):
+    """Copia de la cuenca donde los parámetros vacíos se llenan con la delimitación automática.
+    Los valores que vienen de una fuente documental (cargados en el JSON) tienen prioridad."""
+    import copy
+    import delineacion
+    nueva = copy.deepcopy(cuenca)
+    if not res:
+        return nueva
+    lat_c, lon_c = res["cierre_ajustado"]
+    metodo_base = (f"Delimitación automática D8 desde el punto de cierre ({lat_c:.5f}, {lon_c:.5f}) "
+                   f"sobre el DEM de {res['resolucion_m']:.0f} m: relleno Priority-Flood+ε, dirección D8, "
+                   f"acumulación de flujo. Código: delineacion.py. Tiles: "
+                   + ", ".join(u.rsplit("/", 1)[-1] for u in res["urls_dem"]))
+    mapa = {
+        "area": (round(res["area_km2"], 2), "Suma de áreas de las celdas de la cuenca."),
+        "perimetro": (round(res["perimetro_km"], 2), "Longitud del contorno trazado por los centros de las celdas de borde."),
+        "longitud_axial": (round(res["longitud_axial_km"], 2), "Distancia en línea recta del cierre al punto más alejado de la cuenca."),
+        "longitud_cauce": (round(res["longitud_cauce_km"], 2), "Camino de flujo más largo hasta el punto de cierre."),
+        "longitud_total_cauces": (round(res["longitud_total_cauces_km"], 2),
+                                  f"Suma de cauces con área drenada ≥ {res['umbral_cauces_km2']} km² (depende del umbral)."),
+        "cota_max": (round(res["cota_max_cauce_m"]), "Cota del DEM en el inicio del cauce principal."),
+        "cota_min": (round(res["cota_min_m"]), "Cota del DEM en el punto de cierre."),
+    }
+    for clave, (val, detalle) in mapa.items():
+        p = nueva["parametros"].get(clave)
+        if p and p["valor"] is None:
+            p.update({
+                "valor": val, "tipo": "calculado",
+                "fuente": "Cálculo HidroCuencas sobre " + delineacion.FUENTE_DEM,
+                "enlace": "https://registry.opendata.aws/copernicus-dem",
+                "fecha_consulta": pd.Timestamp.today().strftime("%Y-%m-%d"),
+                "licencia": delineacion.LICENCIA_DEM,
+                "metodo": detalle + " " + metodo_base,
+            })
+    return nueva
+
+
+def panel_delimitacion(cuenca):
+    pc = punto_de_cierre(cuenca)
+    with st.expander("⚙️ Delimitación automática desde el modelo de elevación (DEM)", expanded=pc is None):
+        st.write("La página descarga el **Copernicus DEM GLO-30** alrededor del punto de cierre y delimita la "
+                 "cuenca sola (relleno de depresiones, dirección de flujo D8 y acumulación), igual que en QGIS. "
+                 "Cualquiera puede repetir el cálculo con el mismo punto y el mismo DEM.")
+        base = pc or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
+        c1, c2, c3 = st.columns([2, 2, 1.3])
+        lat = c1.number_input("Latitud del punto de cierre", value=float(base[0]), format="%.6f",
+                              key=f'lat_{cuenca["id"]}')
+        lon = c2.number_input("Longitud del punto de cierre", value=float(base[1]), format="%.6f",
+                              key=f'lon_{cuenca["id"]}')
+        c3.write("")
+        if c3.button("Delimitar", type="primary", use_container_width=True, key=f'del_{cuenca["id"]}'):
+            st.session_state[f'cierre_{cuenca["id"]}'] = (lat, lon)
+            st.rerun()
+        if cuenca.get("punto_cierre"):
+            st.caption(f'Punto guardado: {cuenca["punto_cierre"].get("fuente", "")}')
+        if pc is None:
+            st.info("Esta cuenca aún no tiene punto de cierre. Ingrese sus coordenadas y presione «Delimitar».")
+
+
+def seccion_morfometria(cuenca):
+    panel_delimitacion(cuenca)
+    res = resultado_automatico(cuenca)
+    if res:
+        st.success(f"Cuenca delimitada automáticamente: {res['area_km2']:.2f} km² "
+                   f"(punto de cierre ajustado {res['desplazamiento_snap_m']:.0f} m hacia el cauce).")
+        if res["toca_borde"]:
+            st.warning("La cuenca llegó al borde del área descargada: el resultado puede estar incompleto.")
+    cuenca = cuenca_con_automatico(cuenca, res)
+    params = {k: p for k, p in cuenca["parametros"].items() if p["grupo"] == "morfometria"}
+    indices = calcular_indices(cuenca)
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Área", texto_valor(params.get("area")))
+    m2.metric("Perímetro", texto_valor(params.get("perimetro")))
+    m3.metric("Kc", indices[0]["Valor"] if indices[0]["Valor"] is not None else "Pendiente")
+    m4.metric("Tc (Kirpich)", f'{indices[4]["Valor"]} h' if indices[4]["Valor"] is not None else "Pendiente")
+
+    cargados = sum(1 for p in params.values() if p["valor"] is not None)
+    if cargados < len(params):
+        st.info(f"Datos morfométricos cargados con fuente: {cargados} de {len(params)}. "
+                "Los valores faltantes aparecen como «Pendiente» hasta tener una fuente verificable.")
+
+    st.subheader("Parámetros básicos")
+    tabla_param = pd.DataFrame([{
+        "Parámetro": p["nombre"], "Valor": p["valor"], "Unidad": p["unidad"],
+        "Tipo": ETIQUETA_TIPO.get(p["tipo"], p["tipo"]), "Fuente": p["fuente"] or "Pendiente",
+        "Verificar": p["enlace"],
+    } for p in params.values()])
+    st.dataframe(tabla_param, use_container_width=True, hide_index=True,
+                 column_config={"Verificar": st.column_config.LinkColumn("Verificar", display_text="Abrir fuente")})
+
+    st.subheader("Índices morfométricos calculados")
+    tabla_ind = pd.DataFrame(indices)
+    st.dataframe(tabla_ind, use_container_width=True, hide_index=True)
+    st.caption("Cada índice se calcula automáticamente a partir de los parámetros básicos, "
+               "con la fórmula y la referencia indicadas para que el cálculo se pueda rehacer.")
+
+    with st.expander("ⓘ Ver detalle de la fuente de cada parámetro"):
+        for p in params.values():
+            st.markdown(f'**{p["nombre"]}** — {texto_valor(p)}')
+            ficha_fuente(p)
+            st.markdown("---")
+
+    if res:
+        st.subheader("Otros resultados de la delimitación")
+        st.dataframe(pd.DataFrame([
+            {"Dato": "Cota máxima de la cuenca", "Valor": round(res["cota_max_cuenca_m"]), "Unidad": "m s.n.m."},
+            {"Dato": "Altitud media de la cuenca", "Valor": round(res["altitud_media_m"]), "Unidad": "m s.n.m."},
+            {"Dato": "Punto de cierre ajustado (lat, lon)",
+             "Valor": f'{res["cierre_ajustado"][0]:.5f}, {res["cierre_ajustado"][1]:.5f}', "Unidad": "°"},
+            {"Dato": "Resolución del DEM", "Valor": round(res["resolucion_m"], 1), "Unidad": "m"},
+            {"Dato": "Umbral para red de drenaje", "Valor": res["umbral_cauces_km2"], "Unidad": "km²"},
+        ]), use_container_width=True, hide_index=True)
+        st.caption("Nota: el Copernicus DEM es un modelo de superficie (incluye vegetación y construcciones). "
+                   "Los resultados dependen del DEM y del punto de cierre; se recomienda contrastarlos con "
+                   "la cartografía del IGAC.")
+
+    csv = pd.concat([tabla_param, tabla_ind.rename(columns={"Índice": "Parámetro"})], ignore_index=True)
+    st.download_button("⬇️ Descargar morfometría (CSV)", csv.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f'{cuenca["id"]}_morfometria.csv', mime="text/csv")
+
+
+def seccion_clima(cuenca):
+    for p in cuenca["parametros"].values():
+        if p["grupo"] == "clima":
+            mostrar_parametro(p)
+    st.caption("Próximamente: series de tiempo de estaciones IDEAM y climogramas.")
+
+
+def seccion_mapa(cuenca):
+    import pydeck as pdk
+    u = cuenca["ubicacion"]
+    res = resultado_automatico(cuenca, mostrar_errores=False)
+    capas = []
+    if res:
+        poligono = [[lon, lat] for lat, lon in res["contorno"]]
+        capas.append(pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
+                               get_fill_color=[30, 136, 229, 60], get_line_color=[13, 71, 161],
+                               line_width_min_pixels=2, stroked=True, filled=True))
+        capas.append(pdk.Layer("PathLayer", data=[{"path": [[lon, lat] for lat, lon in res["cauce"]]}],
+                               get_path="path", get_color=[0, 90, 200], width_min_pixels=3))
+        lat_c, lon_c = res["cierre_ajustado"]
+        centro_lat = sum(p[0] for p in res["contorno"]) / len(res["contorno"])
+        centro_lon = sum(p[1] for p in res["contorno"]) / len(res["contorno"])
+    else:
+        lat_c, lon_c = u["lat"], u["lon"]
+        centro_lat, centro_lon = lat_c, lon_c
+    capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}],
+                           get_position="[lon, lat]", get_fill_color=[220, 38, 38], get_radius=120))
+    st.pydeck_chart(pdk.Deck(layers=capas, initial_view_state=pdk.ViewState(
+        latitude=centro_lat, longitude=centro_lon, zoom=11), tooltip=False), height=560)
+    if res:
+        st.caption("🟦 Límite de la cuenca y 🔵 cauce principal, delimitados automáticamente sobre el Copernicus "
+                   "DEM GLO-30. 🔴 Punto de cierre.")
+    else:
+        st.caption(u["nota"])
+        st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
+
+
+def seccion_calculadora(cuenca):
+    A, P = valor(cuenca, "area"), valor(cuenca, "perimetro")
+    La, Lc = valor(cuenca, "longitud_axial"), valor(cuenca, "longitud_cauce")
+    Hmax, Hmin = valor(cuenca, "cota_max"), valor(cuenca, "cota_min")
+
+    st.write("Ingrese sus propios datos o use los de la cuenca seleccionada.")
+    c1, c2 = st.columns(2)
+    with c1:
+        a = st.number_input("Área (km²)", min_value=0.0, value=float(A or 0))
+        per = st.number_input("Perímetro (km)", min_value=0.0, value=float(P or 0))
+        la = st.number_input("Longitud axial (km)", min_value=0.0, value=float(La or 0))
+    with c2:
+        lc = st.number_input("Longitud del cauce principal (km)", min_value=0.0, value=float(Lc or 0))
+        hmax = st.number_input("Cota máxima (m s.n.m.)", value=float(Hmax or 0))
+        hmin = st.number_input("Cota mínima (m s.n.m.)", value=float(Hmin or 0))
+
+    def res(nombre, r, unidad=""):
+        st.metric(nombre, f'{r["valor"]} {r.get("unidad", unidad)}')
+        st.caption(f'Fórmula: {r["formula"]}  \nReferencia: {r["referencia"]}')
+
+    if st.button("Calcular", type="primary"):
+        if a > 0 and per > 0:
+            res("Kc", calculos.coeficiente_compacidad(per, a))
+        if a > 0 and la > 0:
+            res("Kf", calculos.factor_forma(a, la))
+        if lc > 0 and hmax > hmin:
+            s = calculos.pendiente_cauce(hmax, hmin, lc)
+            res("Pendiente", s, "m/m")
+            res("Tc Kirpich", calculos.tc_kirpich(lc, s["valor"]))
+            res("Tc Témez", calculos.tc_temez(lc, s["valor"]))
+
+    st.markdown("---")
+    st.subheader("Caudal pico — Método racional")
+    c = st.number_input("Coeficiente de escorrentía C", 0.0, 1.0, 0.5)
+    i = st.number_input("Intensidad de lluvia (mm/h)", min_value=0.0, value=0.0)
+    ar = st.number_input("Área para el método racional (km²)", min_value=0.0, value=float(A or 0))
+    if i > 0 and ar > 0:
+        res("Caudal pico Q", calculos.caudal_racional(c, i, ar), "m³/s")
+        st.warning("El método racional es recomendado para cuencas pequeñas; verifique su aplicabilidad.")
+
+
+def seccion_fuentes(cuenca):
+    st.markdown(
+        """
+| Fuente | Qué aporta | Condición de uso |
+|---|---|---|
+| IDEAM – DHIME / datos.gov.co | Precipitación, caudal, temperatura de estaciones | Uso no comercial, citar al IDEAM |
+| IGAC – Colombia en Mapas | Cartografía, límites, drenajes, suelos | CC BY 4.0, citar al IGAC |
+| POMCA (Corponor / CAS) | Diagnóstico de la cuenca | Citar el documento |
+| EOT municipales (Arboledas, Onzaga) | Hidrografía, microcuencas y clima local | Documento público, citar |
+| Copernicus DEM GLO-30 (ESA / UE) | Modelo de elevación para la delimitación automática | Licencia libre, citar © DLR / Airbus, Copernicus |
+| HydroSHEDS | Límites de cuencas y ríos a nivel mundial | v2: CC BY 4.0, citar |
+| NASA POWER | Radiación y temperatura satelital | Libre, citar a NASA |
+"""
+    )
+    st.subheader("Clasificación de los datos")
+    st.write("🟢 Dato oficial: tal cual lo publica la entidad.")
+    st.write("🔵 Calculado por el equipo: se indica fórmula, datos de entrada y referencia.")
+    st.write("🟡 Estimación satelital / global: no es medición en sitio; se indica su resolución.")
+
+
+def seccion_documentos(cuenca):
+    refs = cuenca.get("referencias", [])
+    st.warning(
+        "Estos datos se copian tal como aparecen en cada documento y se refieren a las unidades "
+        "(microcuencas, cuencas mayores, estaciones) **según las define ese documento**. "
+        "No necesariamente coinciden con la cuenca delimitada por el equipo, por eso no se usan "
+        "directamente en la morfometría."
+    )
+    if not refs:
+        st.info("Aún no hay información documental cargada para esta cuenca.")
+        return
+    tabla = pd.DataFrame([{
+        "Tema": x["tema"], "Dato": x["dato"], "Valor": x["valor"],
+        "Fuente": x["fuente"], "Ubicación en el documento": x["ubicacion"],
+        "Nota": x.get("nota", ""), "Verificar": x["enlace"],
+    } for x in refs])
+    for tema in tabla["Tema"].unique():
+        st.subheader(tema)
+        st.dataframe(
+            tabla[tabla["Tema"] == tema].drop(columns="Tema"),
+            use_container_width=True, hide_index=True,
+            column_config={"Verificar": st.column_config.LinkColumn("Verificar", display_text="Abrir documento")},
+        )
+    st.download_button("⬇️ Descargar información documental (CSV)",
+                       tabla.to_csv(index=False).encode("utf-8-sig"),
+                       file_name=f'{cuenca["id"]}_documental.csv', mime="text/csv")
+
+
+FUNCIONES_SECCION = {
+    "documentos": seccion_documentos,
+    "morfometria": seccion_morfometria,
+    "clima": seccion_clima,
+    "mapa": seccion_mapa,
+    "calculadora": seccion_calculadora,
+    "fuentes": seccion_fuentes,
+}
+
+
+def pantalla_seccion(cuenca, clave):
+    barra_superior(cuenca, con_menu=True)
+    icono, titulo, _ = SECCIONES[clave]
+    st.title(f"{icono} {titulo}")
+    st.caption(f'{cuenca["nombre"]} · {cuenca["municipio"]}, {cuenca["departamento"]} — {cuenca["pais"]}')
+    FUNCIONES_SECCION[clave](cuenca)
+    pie_de_pagina()
+
+
+# ---------------------------------------------------------------
+# 7. ¿QUÉ PANTALLA SE MUESTRA?
+# ---------------------------------------------------------------
+cid, sec = st.session_state.cuenca_id, st.session_state.seccion
+if cid not in por_id:
+    pantalla_inicio()
+elif sec not in SECCIONES:
+    pantalla_menu(por_id[cid])
+else:
+    pantalla_seccion(por_id[cid], sec)
