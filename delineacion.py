@@ -199,7 +199,7 @@ def perimetro_contorno(mascara, dx_fila, dy):
 
 
 def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre, lon_cierre,
-                        radio_snap_m=150.0, umbral_cauces_km2=0.5, nodata=-9999):
+                        radio_snap_m=150.0, umbral_cauces_km2=0.5, nodata=-9999, area_objetivo_km2=None):
     """Delimita la cuenca sobre un DEM ya cargado. Devuelve dict con resultados."""
     filas, cols = dem.shape
     nodata_mask = (dem == nodata) | ~np.isfinite(dem)
@@ -224,7 +224,12 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
     rs = slice(max(0, r0 - radio_c), min(filas, r0 + radio_c + 1))
     cs = slice(max(0, c0 - radio_c), min(cols, c0 + radio_c + 1))
     ventana = acum.reshape(filas, cols)[rs, cs]
-    vr, vc = np.unravel_index(np.argmax(ventana), ventana.shape)
+    if area_objetivo_km2:
+        # Celda cuya área drenada se parece más a un área conocida (por ejemplo, la calculada en QGIS)
+        area_v = ventana * area_celda[rs][:, None] / 1e6
+        vr, vc = np.unravel_index(np.argmin(np.abs(area_v - area_objetivo_km2)), ventana.shape)
+    else:
+        vr, vc = np.unravel_index(np.argmax(ventana), ventana.shape)
     rc, cc = rs.start + vr, cs.start + vc
     salida = rc * cols + cc
 
@@ -291,6 +296,7 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
         "cauce": [(float(lat_norte - (i // cols + 0.5) * res_lat), float(lon_oeste + (i % cols + 0.5) * res_lon))
                   for i in camino],
         "umbral_cauces_km2": umbral_cauces_km2,
+        "area_objetivo_km2": area_objetivo_km2,
         "resolucion_m": dy,
     }
     return resultado

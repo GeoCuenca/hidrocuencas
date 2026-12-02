@@ -259,9 +259,9 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None):
     import delineacion
-    return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m)
+    return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2)
 
 
 def punto_de_cierre(cuenca):
@@ -282,6 +282,19 @@ def radio_snap(cuenca):
     return cuenca["punto_cierre"].get("radio_snap_m", 90)
 
 
+def area_objetivo(cuenca):
+    """Área conocida (km²) para ubicar el punto de cierre: la del panel o la guardada en el JSON."""
+    clave = f'aobj_{cuenca["id"]}'
+    if clave in st.session_state:
+        return st.session_state[clave] or None
+    return (cuenca.get("punto_cierre") or {}).get("area_objetivo_km2")
+
+
+def coincide_con_equipo(cuenca, res):
+    a_eq = cuenca["parametros"]["area"]["valor"]
+    return bool(res and a_eq and abs(res["area_km2"] - a_eq) / a_eq <= 0.10)
+
+
 def cierre_provisional(cuenca):
     if st.session_state.get(f'cierre_{cuenca["id"]}'):
         return False
@@ -294,7 +307,7 @@ def resultado_automatico(cuenca, mostrar_errores=True):
         return None
     try:
         with st.spinner("Descargando el DEM y delimitando la cuenca… (la primera vez puede tardar 1–2 minutos)"):
-            return delimitar_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca))
+            return delimitar_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca))
     except ImportError:
         if mostrar_errores:
             st.error("Falta instalar la librería **rasterio**. En la terminal ejecute:  `pip install rasterio`  "
@@ -311,8 +324,11 @@ def cuenca_con_automatico(cuenca, res):
     import copy
     import delineacion
     nueva = copy.deepcopy(cuenca)
-    if not res or hay_morfometria_equipo(cuenca):
-        return nueva  # los datos del equipo/documentos no se mezclan con otra delimitación
+    if not res:
+        return nueva
+    equipo = hay_morfometria_equipo(cuenca)
+    if equipo and not coincide_con_equipo(cuenca, res):
+        return nueva  # los datos del equipo no se mezclan con una delimitación de otra cuenca
     lat_c, lon_c = res["cierre_ajustado"]
     metodo_base = (f"Delimitación automática D8 desde el punto de cierre ({lat_c:.5f}, {lon_c:.5f}) "
                    f"sobre el DEM de {res['resolucion_m']:.0f} m: relleno Priority-Flood+ε, dirección D8, "
@@ -337,7 +353,9 @@ def cuenca_con_automatico(cuenca, res):
                 "enlace": "https://registry.opendata.aws/copernicus-dem",
                 "fecha_consulta": pd.Timestamp.today().strftime("%Y-%m-%d"),
                 "licencia": delineacion.LICENCIA_DEM,
-                "metodo": detalle + " " + metodo_base,
+                "metodo": ((f"Completado con la delimitación automática, que coincide con la del equipo (área "
+                             f"{res['area_km2']:.2f} km² frente a {cuenca['parametros']['area']['valor']} km²). ") if equipo else "")
+                          + detalle + " " + metodo_base,
                 "provisional": cierre_provisional(cuenca),
             })
     return nueva
@@ -396,7 +414,7 @@ def panel_delimitacion(cuenca):
                  "cuenca sola (relleno de depresiones, dirección de flujo D8 y acumulación), igual que en QGIS. "
                  "Cualquiera puede repetir el cálculo con el mismo punto y el mismo DEM.")
         base = pc or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
-        c1, c2, c3, c4 = st.columns([2, 2, 1.6, 1.3])
+        c1, c2, c3, c4, c5 = st.columns([2, 2, 1.6, 1.6, 1.3])
         lat = c1.number_input("Latitud del punto de cierre", value=float(base[0]), format="%.6f",
                               key=f'lat_{cuenca["id"]}')
         lon = c2.number_input("Longitud del punto de cierre", value=float(base[1]), format="%.6f",
@@ -404,10 +422,15 @@ def panel_delimitacion(cuenca):
         radio = c3.number_input("Radio de ajuste al cauce (m)", min_value=30, max_value=3000, step=30,
                                 value=int(radio_snap(cuenca)), key=f'rad_{cuenca["id"]}',
                                 help="El punto se mueve a la celda con mayor acumulación de flujo dentro de este radio.")
-        c4.write("")
-        if c4.button("Delimitar", type="primary", use_container_width=True, key=f'del_{cuenca["id"]}'):
+        aobj = c4.number_input("Área conocida (km², opcional)", min_value=0.0, step=0.5, format="%.2f",
+                               value=float(area_objetivo(cuenca) or 0.0), key=f'aobj_in_{cuenca["id"]}',
+                               help="Si conoce el área de la cuenca (por ejemplo, la de QGIS), el punto se ubica en la "
+                                    "celda del cauce cuya área drenada se parece más a ese valor.")
+        c5.write("")
+        if c5.button("Delimitar", type="primary", use_container_width=True, key=f'del_{cuenca["id"]}'):
             st.session_state[f'cierre_{cuenca["id"]}'] = (lat, lon)
             st.session_state[f'radio_{cuenca["id"]}'] = int(radio)
+            st.session_state[f'aobj_{cuenca["id"]}'] = float(aobj) or None
             st.rerun()
         if cuenca.get("punto_cierre"):
             st.caption(f'Punto guardado: {cuenca["punto_cierre"].get("fuente", "")}')
@@ -430,8 +453,12 @@ def seccion_morfometria(cuenca):
     original = cuenca
     cuenca = cuenca_con_automatico(cuenca, res)
     if res and hay_morfometria_equipo(original):
-        st.info("La morfometría de esta página viene de la delimitación del equipo (QGIS). La delimitación "
-                "automática se muestra solo como comparación, al final de la sección.")
+        if coincide_con_equipo(original, res):
+            st.success("La delimitación automática coincide con la del equipo (QGIS): los datos del equipo se "
+                       "conservan y los que faltaban se completaron con la delimitación automática.")
+        else:
+            st.info("La morfometría de esta página viene de la delimitación del equipo (QGIS). La delimitación "
+                    "automática se muestra solo como comparación, al final de la sección.")
     params = {k: p for k, p in cuenca["parametros"].items() if p["grupo"] == "morfometria"}
     indices = calcular_indices(cuenca)
 
@@ -585,6 +612,8 @@ def seccion_mapa(cuenca):
         latitude=centro_lat, longitude=centro_lon, zoom=zoom), tooltip=False), height=560)
     if res and cierre_provisional(cuenca):
         st.warning("🟠 Límite PROVISIONAL: se delimitó con un punto de cierre provisional.")
+    if res and hay_morfometria_equipo(cuenca) and not coincide_con_equipo(cuenca, res):
+        st.warning("Este límite automático NO coincide con la cuenca delimitada por el equipo en QGIS.")
     if res:
         st.caption("🟦 Límite de la cuenca y 🔵 cauce principal, delimitados automáticamente sobre el Copernicus "
                    "DEM GLO-30. 🔴 Punto de cierre.")
