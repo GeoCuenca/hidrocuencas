@@ -173,7 +173,7 @@ def pantalla_inicio():
         cols = st.columns(2) if len(grupo) == 2 else st.columns([1, 2, 1])[1:2]
         for col, c in zip(cols, grupo):
             with col:
-                with st.container(border=True, height=260):
+                with st.container(border=True, height=245):
                     estilo.tarjeta("🏞️", c["nombre"],
                                    f"{c['municipio']}, {c['departamento']} ({c['pais']})<br>"
                                    f"Autoridad ambiental: {c['autoridad_ambiental']}<br>"
@@ -213,7 +213,7 @@ def pantalla_menu(cuenca):
         for col, clave in zip(cols, claves[i:i + 3]):
             icono, titulo, texto = SECCIONES[clave]
             with col:
-                with st.container(border=True, height=235):
+                with st.container(border=True, height=225):
                     estilo.tarjeta(icono, titulo, texto)
                     st.button(ACCIONES[clave], key=f"sec_{clave}", on_click=ir, args=(cuenca["id"], clave),
                               type="primary", use_container_width=True)

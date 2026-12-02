@@ -64,11 +64,11 @@ h1, h2, h3 { font-family: 'Archivo', sans-serif; font-stretch: 88%; letter-spaci
   display: flex; align-items: center; justify-content: center; font-size: 1.5rem; margin-bottom: 0.7rem;
 }
 .hc-tarjeta h3 { font-size: 1.3rem; margin: 0 0 0.35rem; padding: 0; }
-.hc-tarjeta p { color: __MUSGO__; margin: 0; line-height: 1.45; }
+.hc-tarjeta p { color: __MUSGO__; margin: 0; line-height: 1.45; min-height: 2.9em; }
 
 [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 12px; background: #FFFFFF; }
 div.stButton > button[kind="primary"] { border-radius: 8px; min-height: 2.7rem; font-weight: 600; }
-div.stButton > button[kind="tertiary"] { color: __RIO__; font-weight: 600; padding-left: 0; }
+div.stButton > button[kind="tertiary"] { color: __RIO__; font-weight: 600; font-size: 1rem; padding-left: 0; }
 [data-testid="stTextInput"] input { min-height: 2.9rem; border-radius: 10px; }
 
 [data-testid="stMetric"] {
