@@ -266,6 +266,10 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
     long_cauces_m = float(paso[cauces & (np.arange(filas * cols) != salida)].sum())
 
     elev = dem[mascara]
+    hmin, hmax = float(elev.min()), float(elev.max())
+    rango = hmax - hmin if hmax > hmin else 1.0
+    # Curva hipsométrica: fracción del área (a/A) que está por encima de cada altura relativa (h/H)
+    curva_hip = [(float(k / 20), float((elev >= hmin + k / 20 * rango).mean())) for k in range(21)]
     resultado = {
         "area_km2": area_m2 / 1e6,
         "perimetro_km": perimetro_m / 1000,
@@ -276,6 +280,8 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
         "cota_min_m": cota_min,
         "cota_max_cuenca_m": float(elev.max()),
         "altitud_media_m": float(elev.mean()),
+        "curva_hipsometrica": curva_hip,
+        "integral_hipsometrica": float((elev.mean() - hmin) / rango),
         "celdas": int(mascara.sum()),
         "toca_borde": toca_borde,
         "cierre_ajustado": (float(lat_norte - (rc + 0.5) * res_lat), float(lon_oeste + (cc + 0.5) * res_lon)),

@@ -311,8 +311,8 @@ def cuenca_con_automatico(cuenca, res):
     import copy
     import delineacion
     nueva = copy.deepcopy(cuenca)
-    if not res:
-        return nueva
+    if not res or hay_morfometria_equipo(cuenca):
+        return nueva  # los datos del equipo/documentos no se mezclan con otra delimitación
     lat_c, lon_c = res["cierre_ajustado"]
     metodo_base = (f"Delimitación automática D8 desde el punto de cierre ({lat_c:.5f}, {lon_c:.5f}) "
                    f"sobre el DEM de {res['resolucion_m']:.0f} m: relleno Priority-Flood+ε, dirección D8, "
@@ -341,6 +341,52 @@ def cuenca_con_automatico(cuenca, res):
                 "provisional": cierre_provisional(cuenca),
             })
     return nueva
+
+
+def hay_morfometria_equipo(cuenca):
+    return any(p["valor"] is not None for p in cuenca["parametros"].values() if p["grupo"] == "morfometria")
+
+
+def fase_erosiva(hi):
+    if hi > 0.6:
+        return "Juventud (cuenca en desequilibrio, alto potencial erosivo)"
+    if hi >= 0.35:
+        return "Madurez (cuenca en equilibrio)"
+    return "Vejez (relieve ampliamente erosionado)"
+
+
+def seccion_hipsometria(cuenca, res):
+    hip = cuenca.get("hipsometria")
+    curvas = []
+    if hip:
+        cotas = [x["cota"] for x in hip["datos"]]
+        acum = [x["area_acum_m2"] for x in hip["datos"]]
+        hmin, hmax, a_total = cotas[0], cotas[-1], acum[-1]
+        for c, a in zip(cotas, acum):
+            curvas.append({"a/A": 1 - a / a_total, "h/H": (c - hmin) / (hmax - hmin), "Curva": "Equipo (QGIS)"})
+    if res and res.get("curva_hipsometrica"):
+        for h_rel, a_rel in res["curva_hipsometrica"]:
+            curvas.append({"a/A": a_rel, "h/H": h_rel, "Curva": "Delimitación automática"})
+    if not curvas:
+        return
+    st.subheader("Curva hipsométrica")
+    st.line_chart(pd.DataFrame(curvas), x="a/A", y="h/H", color="Curva")
+    filas = []
+    if hip:
+        filas.append({"Curva": "Equipo (QGIS)", "Integral hipsométrica": round(hip["integral"], 3),
+                      "Fase del ciclo erosivo": fase_erosiva(hip["integral"]),
+                      "Cota mediana (m)": round(hip["cota_mediana"], 1),
+                      "Relieve (m)": round(hip["datos"][-1]["cota"] - hip["datos"][0]["cota"], 1)})
+    if res and res.get("integral_hipsometrica") is not None:
+        filas.append({"Curva": "Delimitación automática", "Integral hipsométrica": round(res["integral_hipsometrica"], 3),
+                      "Fase del ciclo erosivo": fase_erosiva(res["integral_hipsometrica"]),
+                      "Cota mediana (m)": None,
+                      "Relieve (m)": round(res["cota_max_cuenca_m"] - res["cota_min_m"], 1)})
+    st.dataframe(pd.DataFrame(filas), use_container_width=True, hide_index=True)
+    if hip:
+        st.caption(f'Equipo: {hip["fuente"]}. {hip.get("nota", "")}')
+    st.caption("Automática: integral calculada como relación elevación-relieve (Pike y Wilson, 1971). "
+               "Fases según Strahler (1952): juventud > 0,60; madurez 0,35–0,60; vejez < 0,35.")
 
 
 def panel_delimitacion(cuenca):
@@ -381,7 +427,11 @@ def seccion_morfometria(cuenca):
             st.warning("La cuenca llegó al borde del área descargada: el resultado puede estar incompleto.")
         if cierre_provisional(cuenca):
             st.warning("🟠 Resultados PROVISIONALES: dependen de un punto de cierre provisional (ver el panel de arriba).")
+    original = cuenca
     cuenca = cuenca_con_automatico(cuenca, res)
+    if res and hay_morfometria_equipo(original):
+        st.info("La morfometría de esta página viene de la delimitación del equipo (QGIS). La delimitación "
+                "automática se muestra solo como comparación, al final de la sección.")
     params = {k: p for k, p in cuenca["parametros"].items() if p["grupo"] == "morfometria"}
     indices = calcular_indices(cuenca)
 
@@ -430,6 +480,22 @@ def seccion_morfometria(cuenca):
         st.caption("Nota: el Copernicus DEM es un modelo de superficie (incluye vegetación y construcciones). "
                    "Los resultados dependen del DEM y del punto de cierre; se recomienda contrastarlos con "
                    "la cartografía del IGAC.")
+
+    seccion_hipsometria(original, res)
+
+    if res and hay_morfometria_equipo(original):
+        st.subheader("Comparación: equipo (QGIS) vs. delimitación automática")
+        claves = {"area": ("area_km2", 2), "perimetro": ("perimetro_km", 2), "longitud_axial": ("longitud_axial_km", 2),
+                  "longitud_cauce": ("longitud_cauce_km", 2), "longitud_total_cauces": ("longitud_total_cauces_km", 2),
+                  "cota_max": ("cota_max_cauce_m", 0), "cota_min": ("cota_min_m", 0)}
+        st.dataframe(pd.DataFrame([{
+            "Parámetro": original["parametros"][k]["nombre"], "Unidad": original["parametros"][k]["unidad"],
+            "Equipo (QGIS)": original["parametros"][k]["valor"], "Automática": round(res[rk], dec),
+        } for k, (rk, dec) in claves.items()]), use_container_width=True, hide_index=True)
+        a_eq = original["parametros"]["area"]["valor"]
+        if a_eq and abs(res["area_km2"] - a_eq) / a_eq > 0.1:
+            st.warning(f"Las áreas difieren en {abs(res['area_km2'] - a_eq) / a_eq * 100:.0f} %: el punto de cierre "
+                       "automático no corresponde a la misma cuenca del equipo. Ajuste el punto en el panel de arriba.")
 
     csv = pd.concat([tabla_param, tabla_ind.rename(columns={"Índice": "Parámetro"})], ignore_index=True)
     st.download_button("⬇️ Descargar morfometría (CSV)", csv.to_csv(index=False).encode("utf-8-sig"),
