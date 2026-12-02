@@ -677,7 +677,8 @@ def seccion_red(cuenca):
                      for t in red["tramos"] if len(t["camino"]) > 1
                      and (not muchos or (t["orden"] >= 2 and t["longitud_km"] >= 0.8))]
         capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="pos", get_text="texto",
-                               get_size=13, get_color=[255, 255, 255]))
+                               get_size=13, get_color=[20, 20, 20], background=True,
+                               get_background_color=[255, 255, 255, 220]))
     lat_c, lon_c = res["cierre_ajustado"]
     capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}], get_position="[lon, lat]",
                            get_fill_color=[220, 38, 38], get_radius=80, radius_min_pixels=5))
