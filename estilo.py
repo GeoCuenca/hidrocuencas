@@ -47,10 +47,17 @@ CSS = """
 .block-container { padding-top: 4.2rem; max-width: 1180px; }
 
 [data-testid="stAppViewContainer"] {
-  background: linear-gradient(rgba(243, 246, 245, 0.9), rgba(243, 246, 245, 0.9)),
+  background: linear-gradient(rgba(243, 246, 245, 0.45), rgba(243, 246, 245, 0.6)),
               url("app/static/fondo.jpg") center / cover fixed, #F3F6F5;
 }
 [data-testid="stHeader"] { background: transparent; }
+/* Con el fondo más visible, los bloques de datos llevan su propio fondo blanco para leerse bien */
+[data-testid="stExpander"] details, [data-testid="stDataFrame"], [data-testid="stVegaLiteChart"],
+[data-testid="stDeckGlJsonChart"], [data-testid="stTable"] { background: rgba(255, 255, 255, 0.94); border-radius: 10px; }
+h1, h2, h3, [data-testid="stCaptionContainer"], [data-testid="stMarkdownContainer"] p, .hc-pie {
+  text-shadow: 0 0 6px rgba(255, 255, 255, 0.95), 0 0 2px rgba(255, 255, 255, 0.95);
+}
+.hc-hero h1, .hc-hero p, .hc-hero .hc-dato, .hc-tarjeta p, .hc-tarjeta h3 { text-shadow: none; }
 
 h1, h2, h3 { font-family: 'Archivo', sans-serif; font-stretch: 88%; letter-spacing: -0.01em; color: __PARAMO__; }
 
