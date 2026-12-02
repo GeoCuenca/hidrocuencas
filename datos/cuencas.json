@@ -17,15 +17,15 @@
       "parametros": {
         "area": {
           "nombre": "Área",
-          "valor": null,
+          "valor": 373.21,
           "unidad": "km²",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": null,
+          "fuente": "Curva hipsométrica de la cuenca de Arboledas elaborada por el equipo del proyecto (entregada el 2026-12-02)",
           "enlace": null,
-          "fecha_consulta": null,
-          "licencia": null,
-          "metodo": null
+          "fecha_consulta": "2026-12-02",
+          "licencia": "Trabajo del equipo del proyecto",
+          "metodo": "Área total indicada en la curva hipsométrica del equipo (373,21 km²)."
         },
         "perimetro": {
           "nombre": "Perímetro",
@@ -172,10 +172,16 @@
         "lat": 7.65,
         "lon": -72.8,
         "radio_snap_m": 1500,
-        "provisional": true,
-        "fuente": "Provisional: coordenadas de la estación IDEAM 1602005 (PM Arboledas, 07°39' N, 72°48' O, 925 m; Minambiente 2009, Tabla 3.1). Como están redondeadas al minuto, el punto se ajusta al cauce de mayor acumulación en un radio de 1,5 km. Reemplazar por el punto de cierre definitivo del equipo."
+        "provisional": false,
+        "fuente": "Coordenadas de la estación IDEAM 1602005 (PM Arboledas, 07°39' N, 72°48' O, 925 m; Minambiente 2009, Tabla 3.1), ajustadas al cauce de mayor acumulación en un radio de 1,5 km. La cuenca resultante (373,82 km²) coincide con la del equipo (373,21 km², curva hipsométrica)."
       },
-      "corriente_principal_nota": "Provisional: el casco urbano y la estación IDEAM 1602005 están sobre el río Arboledas (Minambiente 2009; Corponor). Confirmar con el punto de cierre definitivo del equipo."
+      "corriente_principal_nota": "Provisional: el casco urbano y la estación IDEAM 1602005 están sobre el río Arboledas (Minambiente 2009; Corponor). Confirmar con el punto de cierre definitivo del equipo.",
+      "hipsometria": {
+        "fuente": "Curva hipsométrica de la cuenca de Arboledas elaborada por el equipo del proyecto (entregada el 2026-12-02)",
+        "integral": 0.464,
+        "imagen": "datos/img/curva_hipsometrica_arboledas.png",
+        "nota": "Según el equipo: HI = 0,464, etapa de madurez; distribución de elevaciones entre ≈900 y ≈4.000 m s.n.m."
+      }
     },
     {
       "id": "onzaga",
