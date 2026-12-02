@@ -19,8 +19,16 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+import importlib
+
 import calculos
+import clima_nasa
+import delineacion
 import estilo
+
+# Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
+for _modulo in (calculos, clima_nasa, delineacion, estilo):
+    importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILO
@@ -191,7 +199,7 @@ ACCIONES = {"morfometria": "Ver morfometría", "clima": "Ver clima", "mapa": "Ve
 
 
 def barra_superior(cuenca, con_menu=False):
-    c1, c2, _ = st.columns([1.4, 1.8, 4])
+    c1, c2, _ = st.columns([1.5, 1.7, 4], gap="small")
     c1.button("← Todas las cuencas", on_click=ir, type="tertiary")
     if con_menu:
         c2.button(f"← Menú de {cuenca['municipio']}", on_click=ir, args=(cuenca["id"],), type="tertiary")

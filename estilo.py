@@ -44,7 +44,7 @@ CSS = """
 
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { display: none; }
 #MainMenu, footer { visibility: hidden; }
-.block-container { padding-top: 1.4rem; max-width: 1180px; }
+.block-container { padding-top: 4.2rem; max-width: 1180px; }
 
 h1, h2, h3 { font-family: 'Archivo', sans-serif; font-stretch: 88%; letter-spacing: -0.01em; color: __PARAMO__; }
 
@@ -68,7 +68,11 @@ h1, h2, h3 { font-family: 'Archivo', sans-serif; font-stretch: 88%; letter-spaci
 
 [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 12px; background: #FFFFFF; }
 div.stButton > button[kind="primary"] { border-radius: 8px; min-height: 2.7rem; font-weight: 600; }
-div.stButton > button[kind="tertiary"] { color: __RIO__; font-weight: 600; font-size: 1rem; padding-left: 0; }
+div.stButton > button[kind="tertiary"] {
+  color: __PARAMO__; font-weight: 600; font-size: 0.95rem; background: #E1EEF0;
+  border: 1px solid #C5DCE0; border-radius: 999px; padding: 0.4rem 1.1rem; white-space: nowrap;
+}
+div.stButton > button[kind="tertiary"]:hover { background: #CFE3E7; color: __PARAMO__; }
 [data-testid="stTextInput"] input { min-height: 2.9rem; border-radius: 10px; }
 
 [data-testid="stMetric"] {
