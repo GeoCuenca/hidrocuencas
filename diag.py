@@ -70,6 +70,39 @@ def run():
         st.text("Clases (m):    " + " ".join(f"{c:7.0f}" for c in COTAS_EQUIPO))
         st.text("Recorte km²:   " + " ".join(f"{x:7.2f}" for x in datos[5]))
         st.text("Equipo km²:    " + " ".join(f"{x / 1e6:7.2f}" for x in AREA_EQUIPO_M2))
+    # Recorte rectangular (sur, oriente y occidente): sumas acumuladas por clase de cota
+    clases = [(dem <= c) for c in COTAS_EQUIPO] + [dem > COTAS_EQUIPO[-1]]
+    pref = []
+    for cl in clases:
+        z = (m & cl) * ac[:, None]
+        p = np.zeros((z.shape[0] + 1, z.shape[1] + 1))
+        p[1:, 1:] = z.cumsum(0).cumsum(1)
+        pref.append(p)
+    pref = np.stack(pref)
+    top = int(filas.min())
+    cols_m = np.nonzero(m.any(axis=0))[0]
+    mejores = []
+    paso = 2
+    for rb in range(rs + 3, int(filas.max()) + 2, paso):
+        cw = np.arange(cols_m.min(), cs + 1, paso)
+        ce = np.arange(cs + 1, cols_m.max() + 2, paso)
+        W, E = np.meshgrid(cw, ce, indexing="ij")
+        caja = pref[:, rb, E] - pref[:, top, E] - pref[:, rb, W] + pref[:, top, W]
+        area = caja[11]
+        arriba = caja[12]
+        ok = (np.abs(area - objetivo) / objetivo < 0.03) & (arriba < 0.05e6)
+        if ok.any():
+            frac = caja[:12] / np.where(area > 0, area, 1)
+            err = np.abs(frac - (np.array(AREA_EQUIPO_M2) / AREA_EQUIPO_M2[-1])[:, None, None]).max(axis=0)
+            err = np.where(ok, err, 9)
+            k = np.unravel_index(np.argmin(err), err.shape)
+            mejores.append((float(err[k]), float(lats[rb - 1]), float(lons[W[k]]), float(lons[E[k] - 1]),
+                            float(area[k]), [round(float(x) / 1e6, 2) for x in caja[:12, k[0], k[1]]]))
+    mejores.sort()
+    st.text(f"Recortes rectangulares que dejan 15,75 km² (±3 %) sin cotas sobre 3107,5 m: {len(mejores)} filas con solución")
+    for e, la, lo_w, lo_e, a_, curva_k in mejores[:3]:
+        st.text(f"Error {e * 100:.1f} puntos %: sur {la:.5f}, oeste {lo_w:.5f}, este {lo_e:.5f}, área {a_ / 1e6:.2f} km²")
+        st.text("Recorte km²:   " + " ".join(f"{x:7.2f}" for x in curva_k))
     # Imagen de la cuenca completa con el recorte
     from PIL import Image
     sub = m[filas.min():filas.max() + 1]
