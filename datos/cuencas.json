@@ -179,7 +179,7 @@
       "hipsometria": {
         "fuente": "Curva hipsométrica de la cuenca de Arboledas elaborada por el equipo del proyecto (entregada el 2026-12-02)",
         "integral": 0.464,
-        "imagen": "datos/img/curva_hipsometrica_arboledas.png",
+        "imagen": "static/curva_hipsometrica_arboledas.png",
         "nota": "Según el equipo: HI = 0,464, etapa de madurez; distribución de elevaciones entre ≈900 y ≈4.000 m s.n.m."
       }
     },
