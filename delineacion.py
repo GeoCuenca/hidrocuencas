@@ -274,6 +274,13 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
 
     elev = dem[mascara]
     hmin, hmax = float(elev.min()), float(elev.max())
+    # Pendiente media de la cuenca: promedio de la pendiente de cada celda (diferencias centrales sobre el DEM)
+    dz_dy = np.gradient(dem, dy, axis=0)
+    dz_dx = np.gradient(dem, axis=1) / dx_fila[:, None]
+    pendiente_media_pct = float(np.sqrt(dz_dx ** 2 + dz_dy ** 2)[mascara].mean() * 100)
+    # Longitud en línea recta entre el nacimiento del cauce principal y el punto de cierre (para la sinuosidad)
+    r_ini, c_ini = divmod(i_lejana, cols)
+    long_recta_m = math.hypot((c_ini - cc) * dxm, (r_ini - rc) * dy)
     rango = hmax - hmin if hmax > hmin else 1.0
     # Curva hipsométrica: fracción del área (a/A) que está por encima de cada altura relativa (h/H)
     curva_hip = [(float(k / 20), float((elev >= hmin + k / 20 * rango).mean())) for k in range(21)]
@@ -287,6 +294,9 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
         "cota_min_m": cota_min,
         "cota_max_cuenca_m": float(elev.max()),
         "altitud_media_m": float(elev.mean()),
+        "altitud_mediana_m": float(np.median(elev)),
+        "pendiente_media_cuenca_pct": pendiente_media_pct,
+        "longitud_recta_cauce_km": long_recta_m / 1000,
         "curva_hipsometrica": curva_hip,
         "integral_hipsometrica": float((elev.mean() - hmin) / rango),
         "celdas": int(mascara.sum()),
