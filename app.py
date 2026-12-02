@@ -38,12 +38,6 @@ st.set_page_config(page_title="GeoCuenca", page_icon="💧", layout="wide",
 
 estilo.aplicar()
 
-if st.query_params.get("diag"):  # herramienta temporal de verificación (se retira después)
-    import diag
-    importlib.reload(diag)
-    diag.run()
-    st.stop()
-
 ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
 
 
@@ -619,6 +613,8 @@ def seccion_morfometria(cuenca):
             "Equipo (QGIS)": eq.get(k), "Automática": round(res[rk], dec),
         } for k, (rk, dec) in claves.items() if k in cuenca["parametros"]]), use_container_width=True, hide_index=True)
         a_eq = eq.get("area")
+        if original.get("diagnostico_area"):
+            st.info(f'🔎 **¿Por qué no coinciden las áreas?** {original["diagnostico_area"]}')
         if equipo_aparte:
             st.warning(f'🟠 {equipo_aparte["nota"]}')
             st.caption(f'Equipo: {equipo_aparte["fuente"]}.')
