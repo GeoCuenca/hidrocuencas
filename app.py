@@ -274,7 +274,9 @@ def punto_de_cierre(cuenca):
 
 
 def radio_snap(cuenca):
-    """Radio (m) para ajustar el punto al cauce: el guardado en el JSON, o 90 m si el punto lo ingresó el usuario."""
+    """Radio (m) para ajustar el punto al cauce: el elegido en el panel, el guardado en el JSON o 90 m."""
+    if st.session_state.get(f'radio_{cuenca["id"]}'):
+        return st.session_state[f'radio_{cuenca["id"]}']
     if st.session_state.get(f'cierre_{cuenca["id"]}') or not cuenca.get("punto_cierre"):
         return 90
     return cuenca["punto_cierre"].get("radio_snap_m", 90)
@@ -348,14 +350,18 @@ def panel_delimitacion(cuenca):
                  "cuenca sola (relleno de depresiones, dirección de flujo D8 y acumulación), igual que en QGIS. "
                  "Cualquiera puede repetir el cálculo con el mismo punto y el mismo DEM.")
         base = pc or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
-        c1, c2, c3 = st.columns([2, 2, 1.3])
+        c1, c2, c3, c4 = st.columns([2, 2, 1.6, 1.3])
         lat = c1.number_input("Latitud del punto de cierre", value=float(base[0]), format="%.6f",
                               key=f'lat_{cuenca["id"]}')
         lon = c2.number_input("Longitud del punto de cierre", value=float(base[1]), format="%.6f",
                               key=f'lon_{cuenca["id"]}')
-        c3.write("")
-        if c3.button("Delimitar", type="primary", use_container_width=True, key=f'del_{cuenca["id"]}'):
+        radio = c3.number_input("Radio de ajuste al cauce (m)", min_value=30, max_value=3000, step=30,
+                                value=int(radio_snap(cuenca)), key=f'rad_{cuenca["id"]}',
+                                help="El punto se mueve a la celda con mayor acumulación de flujo dentro de este radio.")
+        c4.write("")
+        if c4.button("Delimitar", type="primary", use_container_width=True, key=f'del_{cuenca["id"]}'):
             st.session_state[f'cierre_{cuenca["id"]}'] = (lat, lon)
+            st.session_state[f'radio_{cuenca["id"]}'] = int(radio)
             st.rerun()
         if cuenca.get("punto_cierre"):
             st.caption(f'Punto guardado: {cuenca["punto_cierre"].get("fuente", "")}')
