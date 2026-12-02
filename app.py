@@ -38,6 +38,12 @@ st.set_page_config(page_title="GeoCuenca", page_icon="💧", layout="wide",
 
 estilo.aplicar()
 
+if st.query_params.get("diag"):  # herramienta temporal de verificación (se retira después)
+    import diag
+    importlib.reload(diag)
+    diag.run()
+    st.stop()
+
 ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
 
 
@@ -49,6 +55,7 @@ SECCIONES = {
     "morfometria": ("📐", "Morfometría", "Área, perímetro, Kc, Kf, pendiente y tiempo de concentración"),
     "clima": ("🌦️", "Clima", "Precipitación, temperatura y radiación solar"),
     "mapa": ("🗺️", "Mapa", "Ubicación y límite de la cuenca"),
+    "red": ("🌊", "Red de drenaje", "Cauces y su orden de Strahler, relación de bifurcación y densidad de drenaje"),
     "calculadora": ("🧮", "Calculadora", "Cálculos hidrológicos con sus propios datos"),
     "documentos": ("📄", "Información documental", "Datos publicados en EOT, POMCA y estudios oficiales"),
     "fuentes": ("📚", "Fuentes y metodología", "De dónde sale cada dato y bajo qué licencia"),
@@ -194,7 +201,7 @@ def pantalla_inicio():
 # ---------------------------------------------------------------
 # 5. PANTALLA 2 — MENÚ: elegir qué consultar
 # ---------------------------------------------------------------
-ACCIONES = {"morfometria": "Ver morfometría", "clima": "Ver clima", "mapa": "Ver mapa",
+ACCIONES = {"morfometria": "Ver morfometría", "clima": "Ver clima", "mapa": "Ver mapa", "red": "Ver red de drenaje",
             "calculadora": "Usar calculadora", "documentos": "Ver documentos", "fuentes": "Ver fuentes"}
 
 
@@ -216,9 +223,10 @@ def pantalla_menu(cuenca):
     st.subheader("¿Qué quiere consultar?")
 
     claves = list(SECCIONES)
-    for i in range(0, len(claves), 3):
-        cols = st.columns(3)
-        for col, clave in zip(cols, claves[i:i + 3]):
+    por_fila = 4 if len(claves) > 6 else 3
+    for i in range(0, len(claves), por_fila):
+        cols = st.columns(por_fila)
+        for col, clave in zip(cols, claves[i:i + por_fila]):
             icono, titulo, texto = SECCIONES[clave]
             with col:
                 with st.container(border=True, height=225):
@@ -233,9 +241,17 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, version=2):
+    # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos
     import delineacion
     return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2)
+
+
+@st.cache_data(show_spinner=False, max_entries=40)
+def red_cache(lat, lon, radio_snap_m, area_objetivo_km2, umbral_km2):
+    import delineacion
+    res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2)
+    return delineacion.red_strahler(res["_red"], umbral_km2)
 
 
 def punto_de_cierre(cuenca):
@@ -603,6 +619,116 @@ def seccion_mapa(cuenca):
         st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
 
 
+COLORES_ORDEN = [[125, 190, 230], [70, 150, 215], [30, 110, 190], [15, 75, 160], [10, 50, 125],
+                 [6, 32, 90], [3, 18, 60], [0, 0, 40]]
+UMBRALES_RED = [0.05, 0.1, 0.25, 0.5, 1.0]
+
+
+def seccion_red(cuenca):
+    import pydeck as pdk
+    res = resultado_automatico(cuenca)
+    if not res:
+        st.info("La red de drenaje se calcula sobre la cuenca delimitada. Ingrese el punto de cierre en la "
+                "sección Morfometría.")
+        return
+    equipo_distinto = hay_morfometria_equipo(cuenca) and not coincide_con_equipo(cuenca, res)
+    if equipo_distinto:
+        st.error(f"La cuenca delimitada aquí ({res['area_km2']:.2f} km²) NO es la misma del equipo en QGIS "
+                 f"({cuenca['parametros']['area']['valor']} km²). La red de abajo corresponde a la cuenca automática, "
+                 "no a la del equipo. Corrija el punto de cierre en Morfometría.")
+    elif cierre_provisional(cuenca):
+        st.warning("🟠 Red PROVISIONAL: la cuenca se delimitó con un punto de cierre provisional.")
+
+    c1, c2 = st.columns([3, 1.4])
+    umbral_def = cuenca.get("umbral_red_km2", 0.1)
+    umbral = c1.select_slider(
+        "Área mínima para que empiece un cauce (umbral de acumulación)", options=UMBRALES_RED,
+        value=umbral_def if umbral_def in UMBRALES_RED else 0.1, key=f'umbral_{cuenca["id"]}',
+        format_func=lambda v: f"{v:g} km² (≈{v * 1e6 / res['resolucion_m'] ** 2:.0f} celdas)",
+        help="Es el mismo umbral que se pide en QGIS (r.stream.extract, Channel network u otras herramientas). "
+             "Un umbral menor genera más cauces de orden 1 y puede subir el orden de la cuenca.")
+    con_numeros = c2.toggle("Mostrar el número de orden", value=True, key=f'num_{cuenca["id"]}')
+    punto = punto_de_cierre(cuenca)
+    with st.spinner("Calculando la red de drenaje y el orden de Strahler…"):
+        red = red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca), umbral)
+    if not red["tramos"]:
+        st.warning("Con este umbral no aparece ningún cauce. Elija un umbral menor.")
+        return
+
+    area = res["area_km2"]
+    n_total = sum(f["numero"] for f in red["por_orden"])
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Orden de la cuenca", red["orden_max"], help="Orden de Strahler del cauce en el punto de cierre.")
+    m2.metric("Relación de bifurcación media", f"{red['rb_medio']:.2f}" if red["rb_medio"] else "—",
+              help="Promedio de Rb = Nu / Nu+1 (Horton, 1945). En cuencas naturales suele estar entre 3 y 5.")
+    m3.metric("Densidad de drenaje", f"{red['longitud_total_km'] / area:.2f} km/km²",
+              help="Dd = longitud total de cauces / área (Horton, 1945). Depende del umbral elegido.")
+    m4.metric("Frecuencia de cauces", f"{n_total / area:.2f} cauces/km²",
+              help="Fs = número total de cauces / área (Horton, 1945).")
+
+    # Mapa: límite punteado como en QGIS, cauces por orden y número de orden en cada tramo
+    poligono = [[lon, lat] for lat, lon in res["contorno"]]
+    tramos = [{"path": t["camino"], "orden": t["orden"],
+               "color": COLORES_ORDEN[min(t["orden"], len(COLORES_ORDEN)) - 1],
+               "ancho": 1 + 1.2 * (t["orden"] - 1)} for t in red["tramos"]]
+    capas = [
+        pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
+                  get_fill_color=[255, 255, 255, 70], get_line_color=[220, 50, 60], line_width_min_pixels=2,
+                  stroked=True, filled=True),
+        pdk.Layer("PathLayer", data=sorted(tramos, key=lambda t: t["orden"]), get_path="path",
+                  get_color="color", get_width="ancho", width_units="pixels", cap_rounded=True,
+                  joint_rounded=True, pickable=True),
+    ]
+    if con_numeros:
+        largo_min = 0.0 if len(red["tramos"]) <= 400 else 0.4
+        etiquetas = [{"pos": t["camino"][len(t["camino"]) // 2], "texto": str(t["orden"])}
+                     for t in red["tramos"] if t["longitud_km"] >= largo_min and len(t["camino"]) > 1]
+        capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="pos", get_text="texto",
+                               get_size=13, get_color=[20, 20, 20], background=True,
+                               get_background_color=[255, 255, 255, 200], font_weight=700))
+    lat_c, lon_c = res["cierre_ajustado"]
+    capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}], get_position="[lon, lat]",
+                           get_fill_color=[220, 38, 38], get_radius=80, radius_min_pixels=5))
+    lats = [p[0] for p in res["contorno"]]
+    lons = [p[1] for p in res["contorno"]]
+    extension = max(max(lats) - min(lats), max(lons) - min(lons), 0.005)
+    st.pydeck_chart(pdk.Deck(
+        layers=capas, map_style="light",
+        initial_view_state=pdk.ViewState(latitude=(max(lats) + min(lats)) / 2, longitude=(max(lons) + min(lons)) / 2,
+                                         zoom=max(8.0, min(15.0, math.log2(360 / extension) - 1.2))),
+        tooltip={"text": "Cauce de orden {orden}"}), height=640)
+    leyenda = " ".join(
+        f"<span style='display:inline-flex;align-items:center;gap:6px;margin-right:16px'>"
+        f"<span style='display:inline-block;width:28px;height:{2 + 1.2 * (u - 1):.0f}px;"
+        f"background:rgb({','.join(map(str, COLORES_ORDEN[min(u, len(COLORES_ORDEN)) - 1]))})'></span>Orden {u}</span>"
+        for u in range(1, red["orden_max"] + 1))
+    st.markdown(f"<div style='margin:4px 0 2px'>{leyenda}"
+                "<span style='color:#DC323C;font-weight:700'>- - -</span> Límite de la cuenca &nbsp; "
+                "<span style='color:#DC2626'>●</span> Punto de cierre</div>", unsafe_allow_html=True)
+    if con_numeros and len(red["tramos"]) > 400:
+        st.caption("Para que el mapa se lea, el número de orden solo aparece en los tramos de 0,4 km o más. "
+                   "Acerque el mapa para ver el detalle.")
+
+    st.subheader("Leyes de Horton por orden")
+    tabla = pd.DataFrame([{
+        "Orden (u)": f["orden"], "Número de cauces (Nu)": f["numero"],
+        "Longitud total (km)": round(f["longitud_km"], 2), "Longitud media (km)": round(f["longitud_media_km"], 3),
+        "Rb = Nu / Nu+1": round(f["rb"], 2) if f["rb"] else None,
+        "RL = Lu+1 / Lu": round(f["rl"], 2) if f["rl"] else None} for f in red["por_orden"]])
+    c1, c2 = st.columns([1.6, 1])
+    c1.dataframe(tabla, use_container_width=True, hide_index=True)
+    with c2:
+        st.caption("Número de cauces por orden")
+        st.bar_chart(tabla.set_index("Orden (u)")["Número de cauces (Nu)"], height=230)
+
+    st.caption(
+        f"Cálculo GeoCuenca sobre el Copernicus DEM GLO-30 ({res['resolucion_m']:.0f} m): dirección de flujo D8 "
+        f"(O'Callaghan y Mark, 1984), cauces donde el área drenada es ≥ {umbral:g} km², orden según Strahler (1957): "
+        "dos cauces de orden u forman uno de orden u+1 y, si se unen órdenes distintos, sigue el mayor. Relaciones de "
+        "Horton (1945). Código: delineacion.py (función red_strahler). El orden y el número de cauces dependen del "
+        "umbral y del DEM, así que para comparar con QGIS use el mismo umbral y el mismo punto de cierre.")
+
+
 def seccion_calculadora(cuenca):
     cuenca = cuenca_con_automatico(cuenca, resultado_automatico(cuenca, mostrar_errores=False))
     A, P = valor(cuenca, "area"), valor(cuenca, "perimetro")
@@ -709,6 +835,7 @@ FUNCIONES_SECCION = {
     "morfometria": seccion_morfometria,
     "clima": seccion_clima,
     "mapa": seccion_mapa,
+    "red": seccion_red,
     "calculadora": seccion_calculadora,
     "fuentes": seccion_fuentes,
 }

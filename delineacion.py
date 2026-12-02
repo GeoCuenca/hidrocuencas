@@ -14,6 +14,8 @@ Pasos (los mismos que se hacen en QGIS/ArcGIS):
   7. Calcular: área, perímetro, cauce principal (camino de flujo más largo),
      longitud axial, longitud total de cauces, cotas y altitud media.
 
+  8. Red de drenaje y orden de Strahler (función red_strahler).
+
 Si la cuenca toca el borde de la ventana descargada, se agranda la ventana y se repite.
 """
 
@@ -298,8 +300,98 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
         "umbral_cauces_km2": umbral_cauces_km2,
         "area_objetivo_km2": area_objetivo_km2,
         "resolucion_m": dy,
+        # Datos compactos de las celdas de la cuenca para calcular la red de drenaje con cualquier umbral
+        "_red": {
+            "celdas": orden[en_cuenca[orden]].astype(np.int64),  # de aguas arriba hacia aguas abajo
+            "cols": cols, "salida": int(salida),
+            "lat_norte": lat_norte, "lon_oeste": lon_oeste, "res_lat": res_lat, "res_lon": res_lon,
+        },
     }
+    cel = resultado["_red"]["celdas"]
+    resultado["_red"]["receptor"] = receptor[cel]
+    resultado["_red"]["area_km2"] = area_acum_km2[cel].astype(np.float32)
+    resultado["_red"]["paso_m"] = paso[cel].astype(np.float32)
     return resultado
+
+
+def red_strahler(red, umbral_km2=0.1, simplificar=2):
+    """Red de drenaje y orden de Strahler (Strahler, 1957) dentro de la cuenca.
+
+    Un cauce empieza donde el área drenada alcanza el umbral. Dos cauces del mismo
+    orden u que se unen forman uno de orden u+1; si se unen órdenes distintos,
+    sigue el mayor. Devuelve los tramos para el mapa y el resumen por orden
+    (número de cauces, longitud) con las relaciones de Horton."""
+    cel, rec, area, paso = red["celdas"], red["receptor"], red["area_km2"], red["paso_m"]
+    cols, salida = red["cols"], red["salida"]
+    es_cauce = area >= umbral_km2
+    ids = cel[es_cauce]
+    if ids.size == 0:
+        return {"tramos": [], "por_orden": [], "orden_max": 0, "umbral_km2": umbral_km2}
+    receptores = rec[es_cauce]
+    pasos = paso[es_cauce]
+    pos = {int(i): k for k, i in enumerate(ids.tolist())}
+    n = ids.size
+    orden = np.zeros(n, dtype=np.int16)
+    max_in = np.zeros(n, dtype=np.int16)
+    cnt_max = np.zeros(n, dtype=np.int16)
+    sig = np.full(n, -1, dtype=np.int64)
+    for k in range(n):  # de aguas arriba hacia aguas abajo
+        if max_in[k] == 0:
+            o = 1
+        elif cnt_max[k] >= 2:
+            o = max_in[k] + 1
+        else:
+            o = max_in[k]
+        orden[k] = o
+        if int(ids[k]) == salida:
+            continue
+        j = pos.get(int(receptores[k]), -1)
+        sig[k] = j
+        if j >= 0:
+            if o > max_in[j]:
+                max_in[j], cnt_max[j] = o, 1
+            elif o == max_in[j]:
+                cnt_max[j] += 1
+    # Un tramo de orden u nace en una celda sin afluentes de su mismo orden
+    mismo = np.zeros(n, dtype=np.int16)
+    for k in range(n):
+        j = sig[k]
+        if j >= 0 and orden[j] == orden[k]:
+            mismo[j] += 1
+    inicio = mismo == 0
+
+    def coord(i):
+        return [round(float(red["lon_oeste"] + (i % cols + 0.5) * red["res_lon"]), 6),
+                round(float(red["lat_norte"] - (i // cols + 0.5) * red["res_lat"]), 6)]
+
+    tramos = []
+    for k in np.nonzero(inicio)[0].tolist():
+        camino, o, a = [k], int(orden[k]), k
+        while sig[a] >= 0 and orden[sig[a]] == o and not inicio[sig[a]]:
+            a = int(sig[a])
+            camino.append(a)
+        fin = int(sig[a])
+        puntos = camino[::simplificar] + ([camino[-1]] if len(camino) > 1 and (len(camino) - 1) % simplificar else [])
+        if fin >= 0:
+            puntos.append(fin)  # se une al cauce receptor para que la red quede continua
+        tramos.append({"orden": o, "camino": [coord(int(ids[p])) for p in puntos],
+                       "longitud_km": float(pasos[camino].sum()) / 1000})
+    orden_max = int(orden.max())
+    por_orden = []
+    for u in range(1, orden_max + 1):
+        nu = int((inicio & (orden == u)).sum())
+        lu = float(pasos[(orden == u) & (ids != salida)].sum()) / 1000
+        por_orden.append({"orden": u, "numero": nu, "longitud_km": lu,
+                          "longitud_media_km": lu / nu if nu else 0.0})
+    for i, f in enumerate(por_orden):
+        sig_f = por_orden[i + 1] if i + 1 < len(por_orden) else None
+        f["rb"] = f["numero"] / sig_f["numero"] if sig_f and sig_f["numero"] else None
+        f["rl"] = (sig_f["longitud_media_km"] / f["longitud_media_km"]
+                   if sig_f and f["longitud_media_km"] else None)
+    rbs = [f["rb"] for f in por_orden if f["rb"]]
+    return {"tramos": tramos, "por_orden": por_orden, "orden_max": orden_max, "umbral_km2": umbral_km2,
+            "rb_medio": float(np.mean(rbs)) if rbs else None,
+            "longitud_total_km": float(sum(f["longitud_km"] for f in por_orden))}
 
 
 def delimitar(lat, lon, radio_inicial=0.08, radio_max=0.64, **kw):
