@@ -38,12 +38,6 @@ st.set_page_config(page_title="GeoCuenca", page_icon="💧", layout="wide",
 
 estilo.aplicar()
 
-if st.query_params.get("diag"):  # herramienta temporal de verificación (se retira después)
-    import diag
-    importlib.reload(diag)
-    diag.run()
-    st.stop()
-
 ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
 
 
@@ -680,11 +674,12 @@ def seccion_red(cuenca):
                   joint_rounded=True, pickable=True),
     ]
     if con_numeros:
-        largo_min = 0.0 if len(red["tramos"]) <= 400 else 0.4
+        muchos = len(red["tramos"]) > 400
         etiquetas = [{"pos": t["camino"][len(t["camino"]) // 2], "texto": str(t["orden"])}
-                     for t in red["tramos"] if t["longitud_km"] >= largo_min and len(t["camino"]) > 1]
+                     for t in red["tramos"] if len(t["camino"]) > 1
+                     and (not muchos or (t["orden"] >= 2 and t["longitud_km"] >= 0.8))]
         capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="pos", get_text="texto",
-                               get_size=13, get_color=[20, 20, 20], background=True,
+                               get_size=12, get_color=[20, 20, 20], background=True,
                                get_background_color=[255, 255, 255, 200], font_weight=700))
     lat_c, lon_c = res["cierre_ajustado"]
     capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}], get_position="[lon, lat]",
@@ -693,9 +688,9 @@ def seccion_red(cuenca):
     lons = [p[1] for p in res["contorno"]]
     extension = max(max(lats) - min(lats), max(lons) - min(lons), 0.005)
     st.pydeck_chart(pdk.Deck(
-        layers=capas, map_style="light",
+        layers=capas,
         initial_view_state=pdk.ViewState(latitude=(max(lats) + min(lats)) / 2, longitude=(max(lons) + min(lons)) / 2,
-                                         zoom=max(8.0, min(15.0, math.log2(360 / extension) - 1.2))),
+                                         zoom=max(8.0, min(15.0, math.log2(360 / extension) - 0.5))),
         tooltip={"text": "Cauce de orden {orden}"}), height=640)
     leyenda = " ".join(
         f"<span style='display:inline-flex;align-items:center;gap:6px;margin-right:16px'>"
@@ -706,8 +701,8 @@ def seccion_red(cuenca):
                 "<span style='color:#DC323C;font-weight:700'>- - -</span> Límite de la cuenca &nbsp; "
                 "<span style='color:#DC2626'>●</span> Punto de cierre</div>", unsafe_allow_html=True)
     if con_numeros and len(red["tramos"]) > 400:
-        st.caption("Para que el mapa se lea, el número de orden solo aparece en los tramos de 0,4 km o más. "
-                   "Acerque el mapa para ver el detalle.")
+        st.caption("Para que el mapa se lea, el número de orden solo aparece en los tramos de orden 2 o mayor "
+                   "con 0,8 km o más. Acerque el mapa para ver el detalle; la tabla incluye todos los cauces.")
 
     st.subheader("Leyes de Horton por orden")
     tabla = pd.DataFrame([{
