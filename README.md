@@ -18,6 +18,7 @@ Proyecto académico sin ánimo de lucro — Hidrología, Universidad de Pamplona
 app.py              # La página (Streamlit)
 calculos.py         # Fórmulas hidrológicas con su referencia
 delineacion.py      # Delimitación automática de cuencas
+clima_nasa.py       # Clima satelital (NASA POWER) y climograma
 datos/cuencas.json  # Base de datos de las cuencas y sus fuentes
 requirements.txt    # Librerías necesarias
 ```

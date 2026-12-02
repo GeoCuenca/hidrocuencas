@@ -13,6 +13,7 @@ Ejecutar con:   streamlit run app.py
 """
 
 import json
+import math
 from pathlib import Path
 
 import pandas as pd
@@ -53,6 +54,11 @@ st.markdown(
 )
 
 ETIQUETA_TIPO = {"oficial": "🟢 Oficial", "calculado": "🔵 Calculado", "satelital": "🟡 Satelital"}
+
+
+def etiqueta(p):
+    texto = ETIQUETA_TIPO.get(p["tipo"], p["tipo"])
+    return texto + " · 🟠 Provisional" if p.get("provisional") else texto
 
 SECCIONES = {
     "morfometria": ("📐", "Morfometría", "Área, perímetro, Kc, Kf, pendiente y tiempo de concentración"),
@@ -103,6 +109,8 @@ def texto_valor(p):
 
 
 def ficha_fuente(p):
+    if p.get("provisional"):
+        st.warning("🟠 Dato provisional: se calculó con un punto de cierre provisional. Revisar y reemplazar.")
     if p["valor"] is None:
         st.warning("Dato aún no cargado. No se muestra ningún valor hasta tener una fuente verificable.")
     st.write(f'**Fuente:** {p["fuente"] or "—"}')
@@ -118,7 +126,7 @@ def mostrar_parametro(p):
     with col1:
         st.metric(p["nombre"], texto_valor(p))
     with col2:
-        with st.expander(f'ⓘ Ver fuente — {ETIQUETA_TIPO.get(p["tipo"], p["tipo"])}'):
+        with st.expander(f'ⓘ Ver fuente — {etiqueta(p)}'):
             ficha_fuente(p)
 
 
@@ -159,7 +167,8 @@ def pie_de_pagina():
     st.markdown("---")
     st.caption(
         "Proyecto académico sin ánimo de lucro — Hidrología, Universidad de Pamplona. "
-        "Los datos pertenecen a sus respectivas entidades (IDEAM, IGAC, Corponor, CAS, HydroSHEDS, NASA). "
+        "Los datos pertenecen a sus respectivas entidades (IDEAM, Corponor, CAS, municipios de Arboledas y Onzaga, "
+        "ESA/Copernicus, NASA). "
         "Uso no comercial. Cada valor indica su fuente para que pueda ser verificado."
     )
 
@@ -222,6 +231,9 @@ def pantalla_menu(cuenca):
         f"<p>{cuenca['municipio']}, {cuenca['departamento']} — {cuenca['pais']}</p></div>",
         unsafe_allow_html=True,
     )
+    if cuenca.get("corriente_principal"):
+        nota = cuenca.get("corriente_principal_nota", "")
+        st.caption(f'Corriente principal: **{cuenca["corriente_principal"]}**' + (f" — 🟠 {nota}" if nota else ""))
     st.subheader("¿Qué desea consultar?")
 
     claves = list(SECCIONES)
@@ -247,9 +259,9 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon):
+def delimitar_cache(lat, lon, radio_snap_m=90):
     import delineacion
-    return delineacion.delimitar(lat, lon, radio_snap_m=90)
+    return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m)
 
 
 def punto_de_cierre(cuenca):
@@ -261,13 +273,26 @@ def punto_de_cierre(cuenca):
     return (pc["lat"], pc["lon"]) if pc else None
 
 
+def radio_snap(cuenca):
+    """Radio (m) para ajustar el punto al cauce: el guardado en el JSON, o 90 m si el punto lo ingresó el usuario."""
+    if st.session_state.get(f'cierre_{cuenca["id"]}') or not cuenca.get("punto_cierre"):
+        return 90
+    return cuenca["punto_cierre"].get("radio_snap_m", 90)
+
+
+def cierre_provisional(cuenca):
+    if st.session_state.get(f'cierre_{cuenca["id"]}'):
+        return False
+    return bool((cuenca.get("punto_cierre") or {}).get("provisional"))
+
+
 def resultado_automatico(cuenca, mostrar_errores=True):
     punto = punto_de_cierre(cuenca)
     if not punto:
         return None
     try:
         with st.spinner("Descargando el DEM y delimitando la cuenca… (la primera vez puede tardar 1–2 minutos)"):
-            return delimitar_cache(round(punto[0], 6), round(punto[1], 6))
+            return delimitar_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca))
     except ImportError:
         if mostrar_errores:
             st.error("Falta instalar la librería **rasterio**. En la terminal ejecute:  `pip install rasterio`  "
@@ -311,13 +336,14 @@ def cuenca_con_automatico(cuenca, res):
                 "fecha_consulta": pd.Timestamp.today().strftime("%Y-%m-%d"),
                 "licencia": delineacion.LICENCIA_DEM,
                 "metodo": detalle + " " + metodo_base,
+                "provisional": cierre_provisional(cuenca),
             })
     return nueva
 
 
 def panel_delimitacion(cuenca):
     pc = punto_de_cierre(cuenca)
-    with st.expander("⚙️ Delimitación automática desde el modelo de elevación (DEM)", expanded=pc is None):
+    with st.expander("⚙️ Delimitación automática desde el modelo de elevación (DEM)", expanded=pc is None or cierre_provisional(cuenca)):
         st.write("La página descarga el **Copernicus DEM GLO-30** alrededor del punto de cierre y delimita la "
                  "cuenca sola (relleno de depresiones, dirección de flujo D8 y acumulación), igual que en QGIS. "
                  "Cualquiera puede repetir el cálculo con el mismo punto y el mismo DEM.")
@@ -333,6 +359,8 @@ def panel_delimitacion(cuenca):
             st.rerun()
         if cuenca.get("punto_cierre"):
             st.caption(f'Punto guardado: {cuenca["punto_cierre"].get("fuente", "")}')
+        if cierre_provisional(cuenca):
+            st.warning("🟠 Este punto de cierre es PROVISIONAL. Ingrese el punto definitivo y presione «Delimitar».")
         if pc is None:
             st.info("Esta cuenca aún no tiene punto de cierre. Ingrese sus coordenadas y presione «Delimitar».")
 
@@ -345,6 +373,8 @@ def seccion_morfometria(cuenca):
                    f"(punto de cierre ajustado {res['desplazamiento_snap_m']:.0f} m hacia el cauce).")
         if res["toca_borde"]:
             st.warning("La cuenca llegó al borde del área descargada: el resultado puede estar incompleto.")
+        if cierre_provisional(cuenca):
+            st.warning("🟠 Resultados PROVISIONALES: dependen de un punto de cierre provisional (ver el panel de arriba).")
     cuenca = cuenca_con_automatico(cuenca, res)
     params = {k: p for k, p in cuenca["parametros"].items() if p["grupo"] == "morfometria"}
     indices = calcular_indices(cuenca)
@@ -363,7 +393,7 @@ def seccion_morfometria(cuenca):
     st.subheader("Parámetros básicos")
     tabla_param = pd.DataFrame([{
         "Parámetro": p["nombre"], "Valor": p["valor"], "Unidad": p["unidad"],
-        "Tipo": ETIQUETA_TIPO.get(p["tipo"], p["tipo"]), "Fuente": p["fuente"] or "Pendiente",
+        "Tipo": etiqueta(p), "Fuente": p["fuente"] or "Pendiente",
         "Verificar": p["enlace"],
     } for p in params.values()])
     st.dataframe(tabla_param, use_container_width=True, hide_index=True,
@@ -400,11 +430,60 @@ def seccion_morfometria(cuenca):
                        file_name=f'{cuenca["id"]}_morfometria.csv', mime="text/csv")
 
 
+@st.cache_data(show_spinner=False, ttl=7 * 24 * 3600)
+def clima_satelital(lat, lon):
+    import clima_nasa
+    return clima_nasa.consultar(lat, lon)
+
+
 def seccion_clima(cuenca):
-    for p in cuenca["parametros"].values():
-        if p["grupo"] == "clima":
-            mostrar_parametro(p)
-    st.caption("Próximamente: series de tiempo de estaciones IDEAM y climogramas.")
+    import clima_nasa
+    st.subheader("Datos de estaciones y documentos oficiales")
+    oficiales = [p for p in cuenca["parametros"].values()
+                 if p["grupo"] == "clima" and p["tipo"] != "satelital" and p["valor"] is not None]
+    for p in oficiales:
+        mostrar_parametro(p)
+    if not oficiales:
+        st.info("🟠 Aún no hay datos de estación cargados para esta cuenca; provisionalmente se usa la "
+                "estimación satelital de abajo. Para reemplazarla, descargue la serie de la estación IDEAM "
+                "más cercana en el DHIME (http://dhime.ideam.gov.co/atencionciudadano/).")
+
+    st.subheader("Estimación satelital (NASA POWER)")
+    punto = punto_de_cierre(cuenca) or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
+    try:
+        with st.spinner("Consultando NASA POWER…"):
+            sat = clima_satelital(round(punto[0], 4), round(punto[1], 4))
+    except Exception as e:
+        st.error(f"No se pudo consultar NASA POWER en este momento: {e}")
+        return
+    metodo = (f"Climatología de NASA POWER ({sat['periodo']}) en el punto ({punto[0]:.4f}, {punto[1]:.4f}). "
+              "Resolución aproximada de 0,5° (≈50 km): representa la región, no la cuenca en detalle. "
+              "Precipitación anual = suma de las medias mensuales.")
+    for nombre, val, unidad in [("Radiación solar media diaria", sat["radiacion_anual"], "kWh/m²/día"),
+                                ("Temperatura media", sat["temperatura_anual"], "°C"),
+                                ("Precipitación media anual", sat["precipitacion_anual"], "mm")]:
+        mostrar_parametro({
+            "nombre": nombre, "valor": val, "unidad": unidad, "tipo": "satelital",
+            "fuente": clima_nasa.FUENTE, "enlace": sat["url"],
+            "fecha_consulta": pd.Timestamp.today().strftime("%Y-%m-%d"),
+            "licencia": clima_nasa.LICENCIA, "metodo": metodo,
+        })
+    if sat.get("elevacion_celda_m") is not None:
+        st.caption(f"Altitud media de la celda de NASA POWER: {sat['elevacion_celda_m']:.0f} m s.n.m. "
+                   "Si difiere mucho de la altitud de la cuenca, la temperatura real puede ser distinta "
+                   "(≈0,6 °C por cada 100 m).")
+
+    st.subheader("Climograma (NASA POWER)")
+    tabla = pd.DataFrame(sat["mensual"])
+    graf = tabla.set_index(pd.Index([f"{i + 1:02d}-{m}" for i, m in enumerate(tabla["Mes"])], name="Mes"))
+    c1, c2 = st.columns(2)
+    with c1:
+        st.caption("Precipitación mensual (mm)")
+        st.bar_chart(graf["Precipitación (mm)"])
+    with c2:
+        st.caption("Temperatura media mensual (°C)")
+        st.line_chart(graf["Temperatura (°C)"])
+    st.dataframe(tabla, use_container_width=True, hide_index=True)
 
 
 def seccion_mapa(cuenca):
@@ -420,15 +499,20 @@ def seccion_mapa(cuenca):
         capas.append(pdk.Layer("PathLayer", data=[{"path": [[lon, lat] for lat, lon in res["cauce"]]}],
                                get_path="path", get_color=[0, 90, 200], width_min_pixels=3))
         lat_c, lon_c = res["cierre_ajustado"]
-        centro_lat = sum(p[0] for p in res["contorno"]) / len(res["contorno"])
-        centro_lon = sum(p[1] for p in res["contorno"]) / len(res["contorno"])
+        lats = [p[0] for p in res["contorno"]]
+        lons = [p[1] for p in res["contorno"]]
+        centro_lat, centro_lon = (max(lats) + min(lats)) / 2, (max(lons) + min(lons)) / 2
+        extension = max(max(lats) - min(lats), max(lons) - min(lons), 0.005)
+        zoom = max(8.0, min(15.0, math.log2(360 / extension) - 1.3))
     else:
         lat_c, lon_c = u["lat"], u["lon"]
-        centro_lat, centro_lon = lat_c, lon_c
+        centro_lat, centro_lon, zoom = lat_c, lon_c, 11
     capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}],
                            get_position="[lon, lat]", get_fill_color=[220, 38, 38], get_radius=120))
     st.pydeck_chart(pdk.Deck(layers=capas, initial_view_state=pdk.ViewState(
-        latitude=centro_lat, longitude=centro_lon, zoom=11), tooltip=False), height=560)
+        latitude=centro_lat, longitude=centro_lon, zoom=zoom), tooltip=False), height=560)
+    if res and cierre_provisional(cuenca):
+        st.warning("🟠 Límite PROVISIONAL: se delimitó con un punto de cierre provisional.")
     if res:
         st.caption("🟦 Límite de la cuenca y 🔵 cauce principal, delimitados automáticamente sobre el Copernicus "
                    "DEM GLO-30. 🔴 Punto de cierre.")
@@ -438,6 +522,7 @@ def seccion_mapa(cuenca):
 
 
 def seccion_calculadora(cuenca):
+    cuenca = cuenca_con_automatico(cuenca, resultado_automatico(cuenca, mostrar_errores=False))
     A, P = valor(cuenca, "area"), valor(cuenca, "perimetro")
     La, Lc = valor(cuenca, "longitud_axial"), valor(cuenca, "longitud_cauce")
     Hmax, Hmin = valor(cuenca, "cota_max"), valor(cuenca, "cota_min")
@@ -481,21 +566,32 @@ def seccion_calculadora(cuenca):
 def seccion_fuentes(cuenca):
     st.markdown(
         """
+**Fuentes usadas en esta página**
+
 | Fuente | Qué aporta | Condición de uso |
 |---|---|---|
-| IDEAM – DHIME / datos.gov.co | Precipitación, caudal, temperatura de estaciones | Uso no comercial, citar al IDEAM |
-| IGAC – Colombia en Mapas | Cartografía, límites, drenajes, suelos | CC BY 4.0, citar al IGAC |
-| POMCA (Corponor / CAS) | Diagnóstico de la cuenca | Citar el documento |
-| EOT municipales (Arboledas, Onzaga) | Hidrografía, microcuencas y clima local | Documento público, citar |
-| Copernicus DEM GLO-30 (ESA / UE) | Modelo de elevación para la delimitación automática | Licencia libre, citar © DLR / Airbus, Copernicus |
+| Copernicus DEM GLO-30 (ESA / UE) | Modelo de elevación para la delimitación automática y la morfometría | Licencia libre, citar © DLR / Airbus, Copernicus |
+| NASA POWER | Radiación, temperatura y precipitación satelitales; climograma | Libre, citar a NASA POWER Project |
+| EOT de Onzaga (2000, 2002) | Clima local y microcuencas | Documento público, citar |
+| Minambiente (2009), Santurbán | Estación IDEAM 1602005 de Arboledas | Documento público, citar |
+| POMCA río Zulia (Corponor, 2019) | Cuenca mayor del río Arboledas | Documento público, citar |
+| Gobernación de Norte de Santander | Nacimiento y desembocadura del río Arboledas | Documento público, citar |
+
+**Fuentes recomendadas para ampliar**
+
+| Fuente | Qué aportaría | Condición de uso |
+|---|---|---|
+| IDEAM – DHIME / datos.gov.co | Series de precipitación, caudal y temperatura de estaciones | Uso no comercial, citar al IDEAM |
+| IGAC – Colombia en Mapas | Cartografía oficial para contrastar la delimitación | CC BY 4.0, citar al IGAC |
 | HydroSHEDS | Límites de cuencas y ríos a nivel mundial | v2: CC BY 4.0, citar |
-| NASA POWER | Radiación y temperatura satelital | Libre, citar a NASA |
 """
     )
     st.subheader("Clasificación de los datos")
     st.write("🟢 Dato oficial: tal cual lo publica la entidad.")
     st.write("🔵 Calculado por el equipo: se indica fórmula, datos de entrada y referencia.")
     st.write("🟡 Estimación satelital / global: no es medición en sitio; se indica su resolución.")
+    st.write("🟠 Provisional: dato completado temporalmente (por ejemplo, con un punto de cierre provisional); "
+             "debe revisarse y reemplazarse.")
 
 
 def seccion_documentos(cuenca):
