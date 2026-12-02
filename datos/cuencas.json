@@ -180,15 +180,15 @@
     {
       "id": "onzaga",
       "nombre": "Cuenca de Onzaga",
-      "corriente_principal": "Afluente del río Onzaga (por confirmar)",
+      "corriente_principal": "Cauce principal que pasa por la vereda Chaguacá",
       "municipio": "Onzaga",
       "departamento": "Santander",
       "pais": "Colombia",
       "autoridad_ambiental": "CAS",
       "ubicacion": {
-        "lat": 6.32183,
-        "lon": -72.82781,
-        "nota": "Punto de referencia de la cuenca indicado por el equipo: 6°19'18.6\" N, 72°49'40.1\" O (~2085 m s.n.m.)."
+        "lat": 6.34823,
+        "lon": -72.81681,
+        "nota": "Punto de cierre en el casco urbano de Onzaga, sobre el cauce principal."
       },
       "parametros": {
         "area": {
@@ -495,12 +495,12 @@
         }
       ],
       "punto_cierre": {
-        "lat": 6.32183,
-        "lon": -72.82781,
-        "fuente": "Punto de cierre indicado por el equipo: 6°19'18.6\" N, 72°49'40.1\" O (~2085 m s.n.m.)",
-        "radio_snap_m": 90
+        "lat": 6.34823,
+        "lon": -72.81681,
+        "radio_snap_m": 30,
+        "fuente": "Punto de cierre en el casco urbano de Onzaga, sobre el cauce principal, ubicado con el Copernicus DEM (búsqueda desde 6.3442, -72.8175 con radio de 450 m). La cuenca resultante coincide con la delimitación hecha por el equipo en QGIS (comparación visual del contorno)."
       },
-      "corriente_principal_nota": "Provisional: el punto de cierre está aguas arriba del casco urbano, donde se forma el río Onzaga (EOT 2000, §7.5.6). Confirmar si es el río Chaguacá, el río Susa o la quebrada Siachía."
+      "corriente_principal_nota": "Provisional: nombre por confirmar. Según la delimitación del equipo el río pasa por la vereda Chaguacá; el EOT de Onzaga (2000) describe en esta zona los ríos Chaguacá y Susa."
     }
   ]
 }
