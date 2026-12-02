@@ -116,84 +116,36 @@ def mostrar_parametro(p):
             ficha_fuente(p)
 
 
-def calcular_indices(cuenca, red=None):
-    """Índices morfométricos agrupados (forma, relieve, drenaje y tiempo de concentración)."""
+def calcular_indices(cuenca):
     A, P = valor(cuenca, "area"), valor(cuenca, "perimetro")
     La, Lc = valor(cuenca, "longitud_axial"), valor(cuenca, "longitud_cauce")
-    Lt, N = valor(cuenca, "longitud_total_cauces"), valor(cuenca, "numero_cauces")
+    Lt = valor(cuenca, "longitud_total_cauces")
     Hmax, Hmin = valor(cuenca, "cota_max"), valor(cuenca, "cota_min")
-    Hcuenca, Hmed = valor(cuenca, "cota_max_cuenca"), valor(cuenca, "altitud_media")
-    Lrecta = valor(cuenca, "longitud_recta_cauce")
     filas = []
 
-    def fila(grupo, nombre, r, unidad, requiere, interp=""):
+    def fila(nombre, r, unidad, requiere, interp=""):
         if r is None:
-            filas.append({"Grupo": grupo, "Índice": nombre, "Valor": None, "Unidad": unidad, "Fórmula": "—",
+            filas.append({"Índice": nombre, "Valor": None, "Unidad": unidad, "Fórmula": "—",
                           "Referencia": f"Requiere: {requiere}", "Interpretación": ""})
         else:
-            filas.append({"Grupo": grupo, "Índice": nombre, "Valor": r["valor"], "Unidad": r.get("unidad", unidad),
+            filas.append({"Índice": nombre, "Valor": r["valor"], "Unidad": r.get("unidad", unidad),
                           "Fórmula": r["formula"], "Referencia": r["referencia"], "Interpretación": interp})
 
-    # Forma
     kc = calculos.coeficiente_compacidad(P, A) if A and P else None
-    fila("Forma", "Coeficiente de compacidad (Kc)", kc, "—", "área y perímetro",
+    fila("Coeficiente de compacidad (Kc)", kc, "—", "área y perímetro",
          calculos.interpretar_kc(kc["valor"]) if kc else "")
-    kf = calculos.factor_forma(A, La) if A and La else None
-    fila("Forma", "Factor de forma (Kf)", kf, "—", "área y longitud axial", calculos.interpretar_kf(kf["valor"]) if kf else "")
-    re_ = calculos.relacion_elongacion(A, La) if A and La else None
-    fila("Forma", "Relación de elongación (Re)", re_, "—", "área y longitud axial",
-         calculos.interpretar_re(re_["valor"]) if re_ else "")
-    fila("Forma", "Coeficiente de circularidad (Rc)", calculos.coeficiente_circularidad(A, P) if A and P else None, "—",
-         "área y perímetro", "1 = círculo; cuanto menor, más alargada.")
-    fila("Forma", "Ancho promedio (B)", calculos.ancho_promedio(A, La) if A and La else None, "km", "área y longitud axial")
-    rect = calculos.rectangulo_equivalente(kc["valor"], A) if kc else None
-    nota_rect = "" if rect or not kc else "No existe: Kc < 1,12."
-    fila("Forma", "Rectángulo equivalente: lado mayor (L)", rect[0] if rect else None, "km",
-         nota_rect or "área y perímetro")
-    fila("Forma", "Rectángulo equivalente: lado menor (l)", rect[1] if rect else None, "km",
-         nota_rect or "área y perímetro")
-
-    # Relieve
-    dh = calculos.desnivel(Hcuenca, Hmin) if Hcuenca is not None and Hmin is not None else None
-    fila("Relieve", "Desnivel de la cuenca (ΔH)", dh, "m", "cota máxima de la cuenca y cota mínima")
-    fila("Relieve", "Relación de relieve (Rr)", calculos.relacion_relieve(dh["valor"], La) if dh and La else None, "—",
-         "desnivel y longitud axial", "Mayor valor = relieve más empinado y escorrentía más rápida.")
+    fila("Factor de forma (Kf)", calculos.factor_forma(A, La) if A and La else None, "—",
+         "área y longitud axial")
+    fila("Densidad de drenaje (Dd)", calculos.densidad_drenaje(Lt, A) if A and Lt else None, "km/km²",
+         "área y longitud total de cauces")
     s = None
     if Lc and Hmax is not None and Hmin is not None and Hmax > Hmin:
         s = calculos.pendiente_cauce(Hmax, Hmin, Lc)
-    fila("Relieve", "Pendiente media del cauce principal", s, "m/m", "longitud del cauce y cotas",
-         f"{s['valor'] * 100:.1f} %" if s else "")
-
-    # Red de drenaje
-    dd = calculos.densidad_drenaje(Lt, A) if A and Lt else None
-    fila("Drenaje", "Densidad de drenaje (Dd)", dd, "km/km²", "área y longitud total de cauces",
-         calculos.interpretar_dd(dd["valor"]) if dd else "")
-    fila("Drenaje", "Frecuencia de cauces (Fs)", calculos.frecuencia_cauces(N, A) if A and N else None, "cauces/km²",
-         "área y número de cauces")
-    rb = calculos.relacion_bifurcacion(red["rb_medio"]) if red and red.get("rb_medio") else None
-    fila("Drenaje", "Relación de bifurcación media (Rb)", rb, "—", "red de drenaje",
-         calculos.interpretar_rb(rb["valor"]) if rb else "")
-    fila("Drenaje", "Longitud del flujo superficial (Lo)", calculos.longitud_flujo_superficial(dd["valor"]) if dd else None,
-         "km", "densidad de drenaje", "Distancia media que recorre el agua por la ladera antes de llegar a un cauce.")
-    si = calculos.sinuosidad(Lc, Lrecta) if Lc and Lrecta else None
-    fila("Drenaje", "Sinuosidad del cauce principal (Si)", si, "—", "longitud del cauce y longitud en línea recta",
-         calculos.interpretar_sinuosidad(si["valor"]) if si else "")
-
-    # Tiempo de concentración
-    tcs = []
-    tk = calculos.tc_kirpich(Lc, s["valor"]) if s else None
-    tt = calculos.tc_temez(Lc, s["valor"]) if s else None
-    tg = calculos.tc_giandotti(A, Lc, Hmed, Hmin) if A and Lc and Hmed is not None and Hmin is not None else None
-    for nombre, r, req in (("Kirpich", tk, "longitud del cauce y cotas"), ("Témez", tt, "longitud del cauce y cotas"),
-                           ("Giandotti", tg, "área, longitud del cauce y altitud media")):
-        fila("Tiempo de concentración", f"Tc — {nombre}", r, "h", req)
-        if r:
-            tcs.append(r["valor"])
-    if len(tcs) >= 2:
-        fila("Tiempo de concentración", "Tc — promedio de los métodos", {
-            "valor": round(sum(tcs) / len(tcs), 2), "unidad": "h", "formula": "Promedio de los valores anteriores",
-            "referencia": "Promedio aritmético de los métodos calculados arriba, como referencia para comparar."},
-             "h", "")
+    fila("Pendiente del cauce principal", s, "m/m", "longitud del cauce y cotas")
+    fila("Tiempo de concentración — Kirpich", calculos.tc_kirpich(Lc, s["valor"]) if s else None, "h",
+         "longitud del cauce y cotas")
+    fila("Tiempo de concentración — Témez", calculos.tc_temez(Lc, s["valor"]) if s else None, "h",
+         "longitud del cauce y cotas")
     return filas
 
 
@@ -283,7 +235,7 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, version=3):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, version=2):
     # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos
     import delineacion
     return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2)
@@ -294,18 +246,6 @@ def red_cache(lat, lon, radio_snap_m, area_objetivo_km2, umbral_km2):
     import delineacion
     res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2)
     return delineacion.red_strahler(res["_red"], umbral_km2)
-
-
-def red_por_defecto(cuenca):
-    """Red de drenaje con el umbral por defecto de la cuenca (el mismo de la sección Red de drenaje al abrirla)."""
-    punto = punto_de_cierre(cuenca)
-    if not punto:
-        return None
-    try:
-        return red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
-                         cuenca.get("umbral_red_km2", 0.1))
-    except Exception:
-        return None
 
 
 def punto_de_cierre(cuenca):
@@ -378,7 +318,6 @@ def cuenca_con_automatico(cuenca, res):
                    f"sobre el DEM de {res['resolucion_m']:.0f} m: relleno Priority-Flood+ε, dirección D8, "
                    f"acumulación de flujo. Código: delineacion.py. Tiles: "
                    + ", ".join(u.rsplit("/", 1)[-1] for u in res["urls_dem"]))
-    red = red_por_defecto(cuenca)
     mapa = {
         "area": (round(res["area_km2"], 2), "Suma de áreas de las celdas de la cuenca."),
         "perimetro": (round(res["perimetro_km"], 2), "Longitud del contorno trazado por los centros de las celdas de borde."),
@@ -388,24 +327,10 @@ def cuenca_con_automatico(cuenca, res):
                                   f"Suma de cauces con área drenada ≥ {res['umbral_cauces_km2']} km² (depende del umbral)."),
         "cota_max": (round(res["cota_max_cauce_m"]), "Cota del DEM en el inicio del cauce principal."),
         "cota_min": (round(res["cota_min_m"]), "Cota del DEM en el punto de cierre."),
-        "cota_max_cuenca": (round(res["cota_max_cuenca_m"]), "Cota más alta del DEM dentro de la cuenca."),
-        "altitud_media": (round(res["altitud_media_m"]), "Promedio de las cotas de todas las celdas de la cuenca."),
-        "pendiente_cuenca": (round(res["pendiente_media_cuenca_pct"], 1) if "pendiente_media_cuenca_pct" in res else None,
-                             "Promedio de la pendiente de cada celda, calculada con diferencias centrales sobre el DEM."),
-        "longitud_recta_cauce": (round(res["longitud_recta_cauce_km"], 2) if "longitud_recta_cauce_km" in res else None,
-                                 "Distancia en línea recta entre el nacimiento del cauce principal y el punto de cierre."),
     }
-    if red and red["tramos"]:
-        u = red["umbral_km2"]
-        mapa["longitud_total_cauces"] = (round(red["longitud_total_km"], 2),
-                                         f"Suma de todos los cauces con área drenada ≥ {u:g} km² (la misma red de la "
-                                         "sección Red de drenaje). Depende del umbral.")
-        mapa["numero_cauces"] = (sum(f["numero"] for f in red["por_orden"]),
-                                 f"Número de cauces según Strahler (1957), con umbral de {u:g} km².")
-        mapa["orden_cuenca"] = (red["orden_max"], f"Orden de Strahler en el punto de cierre, con umbral de {u:g} km².")
     for clave, (val, detalle) in mapa.items():
         p = nueva["parametros"].get(clave)
-        if p and p["valor"] is None and val is not None:
+        if p and p["valor"] is None:
             p.update({
                 "valor": val, "tipo": "calculado",
                 "fuente": "Cálculo GeoCuenca sobre " + delineacion.FUENTE_DEM,
@@ -518,12 +443,6 @@ def seccion_morfometria(cuenca):
             st.warning("🟠 Resultados PROVISIONALES: dependen de un punto de cierre provisional (ver el panel de arriba).")
     original = cuenca
     cuenca = cuenca_con_automatico(cuenca, res)
-    red = red_por_defecto(original) if res else None
-    equipo_aparte = original.get("morfometria_equipo")
-    if res and equipo_aparte:
-        st.info("La morfometría se calculó sobre la delimitación automática, que tiene la misma forma, el mismo punto "
-                "de cierre y la misma cota de salida que la delimitación del equipo en QGIS. El área y la cota máxima "
-                "del reporte hipsométrico del equipo no coinciden; se muestran al final para comparar.")
     if res and hay_morfometria_equipo(original):
         if coincide_con_equipo(original, res):
             st.success("La delimitación automática coincide con la del equipo (QGIS): los datos del equipo se "
@@ -532,23 +451,13 @@ def seccion_morfometria(cuenca):
             st.info("La morfometría de esta página viene de la delimitación del equipo (QGIS). La delimitación "
                     "automática se muestra solo como comparación, al final de la sección.")
     params = {k: p for k, p in cuenca["parametros"].items() if p["grupo"] == "morfometria"}
-    indices = calcular_indices(cuenca, red)
-    por_nombre = {f["Índice"]: f for f in indices}
-
-    def ind(nombre, unidad=""):
-        v = por_nombre.get(nombre, {}).get("Valor")
-        return "Pendiente" if v is None else f"{v}{unidad}"
+    indices = calcular_indices(cuenca)
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Área", texto_valor(params.get("area")))
     m2.metric("Perímetro", texto_valor(params.get("perimetro")))
-    m3.metric("Kc", ind("Coeficiente de compacidad (Kc)"))
-    m4.metric("Tc promedio", ind("Tc — promedio de los métodos", " h"))
-    m5, m6, m7, m8 = st.columns(4)
-    m5.metric("Kf", ind("Factor de forma (Kf)"))
-    m6.metric("Densidad de drenaje", ind("Densidad de drenaje (Dd)", " km/km²"))
-    m7.metric("Orden de la cuenca", texto_valor(params.get("orden_cuenca")).replace(" —", ""))
-    m8.metric("Pendiente media de la cuenca", texto_valor(params.get("pendiente_cuenca")))
+    m3.metric("Kc", indices[0]["Valor"] if indices[0]["Valor"] is not None else "Pendiente")
+    m4.metric("Tc (Kirpich)", f'{indices[4]["Valor"]} h' if indices[4]["Valor"] is not None else "Pendiente")
 
     cargados = sum(1 for p in params.values() if p["valor"] is not None)
     if cargados < len(params):
@@ -566,10 +475,7 @@ def seccion_morfometria(cuenca):
 
     st.subheader("Índices morfométricos calculados")
     tabla_ind = pd.DataFrame(indices)
-    for grupo in tabla_ind["Grupo"].unique():
-        st.markdown(f"**{grupo}**")
-        st.dataframe(tabla_ind[tabla_ind["Grupo"] == grupo].drop(columns="Grupo"), use_container_width=True,
-                     hide_index=True)
+    st.dataframe(tabla_ind, use_container_width=True, hide_index=True)
     st.caption("Cada índice se calcula automáticamente a partir de los parámetros básicos, "
                "con la fórmula y la referencia indicadas para que el cálculo se pueda rehacer.")
 
@@ -582,13 +488,12 @@ def seccion_morfometria(cuenca):
     if res:
         st.subheader("Otros resultados de la delimitación")
         st.dataframe(pd.DataFrame([
-            {"Dato": "Altitud mediana de la cuenca", "Valor": round(res.get("altitud_mediana_m", res["altitud_media_m"])),
-             "Unidad": "m s.n.m."},
+            {"Dato": "Cota máxima de la cuenca", "Valor": round(res["cota_max_cuenca_m"]), "Unidad": "m s.n.m."},
+            {"Dato": "Altitud media de la cuenca", "Valor": round(res["altitud_media_m"]), "Unidad": "m s.n.m."},
             {"Dato": "Punto de cierre ajustado (lat, lon)",
              "Valor": f'{res["cierre_ajustado"][0]:.5f}, {res["cierre_ajustado"][1]:.5f}', "Unidad": "°"},
             {"Dato": "Resolución del DEM", "Valor": round(res["resolucion_m"], 1), "Unidad": "m"},
-            {"Dato": "Umbral para la red de drenaje (longitud total, número y orden de cauces)",
-             "Valor": red["umbral_km2"] if red else res["umbral_cauces_km2"], "Unidad": "km²"},
+            {"Dato": "Umbral para red de drenaje", "Valor": res["umbral_cauces_km2"], "Unidad": "km²"},
         ]), use_container_width=True, hide_index=True)
         st.caption("Nota: el Copernicus DEM es un modelo de superficie (incluye vegetación y construcciones). "
                    "Los resultados dependen del DEM y del punto de cierre; se recomienda contrastarlos con "
@@ -596,29 +501,17 @@ def seccion_morfometria(cuenca):
 
     seccion_hipsometria(original, res)
 
-    if res and (hay_morfometria_equipo(original) or equipo_aparte):
+    if res and hay_morfometria_equipo(original):
         st.subheader("Comparación: equipo (QGIS) vs. delimitación automática")
         claves = {"area": ("area_km2", 2), "perimetro": ("perimetro_km", 2), "longitud_axial": ("longitud_axial_km", 2),
                   "longitud_cauce": ("longitud_cauce_km", 2), "longitud_total_cauces": ("longitud_total_cauces_km", 2),
-                  "cota_max": ("cota_max_cauce_m", 0), "cota_min": ("cota_min_m", 0),
-                  "cota_max_cuenca": ("cota_max_cuenca_m", 0)}
-        if equipo_aparte:
-            del claves["longitud_total_cauces"]
-            eq = {"area": equipo_aparte.get("area_km2"), "cota_min": equipo_aparte.get("cota_min_m"),
-                  "cota_max_cuenca": equipo_aparte.get("cota_max_m")}
-        else:
-            eq = {k: original["parametros"][k]["valor"] for k in claves if k in original["parametros"]}
+                  "cota_max": ("cota_max_cauce_m", 0), "cota_min": ("cota_min_m", 0)}
         st.dataframe(pd.DataFrame([{
-            "Parámetro": cuenca["parametros"][k]["nombre"], "Unidad": cuenca["parametros"][k]["unidad"],
-            "Equipo (QGIS)": eq.get(k), "Automática": round(res[rk], dec),
-        } for k, (rk, dec) in claves.items() if k in cuenca["parametros"]]), use_container_width=True, hide_index=True)
-        a_eq = eq.get("area")
-        if original.get("diagnostico_area"):
-            st.info(f'🔎 **¿Por qué no coinciden las áreas?** {original["diagnostico_area"]}')
-        if equipo_aparte:
-            st.warning(f'🟠 {equipo_aparte["nota"]}')
-            st.caption(f'Equipo: {equipo_aparte["fuente"]}.')
-        elif a_eq and abs(res["area_km2"] - a_eq) / a_eq > 0.1:
+            "Parámetro": original["parametros"][k]["nombre"], "Unidad": original["parametros"][k]["unidad"],
+            "Equipo (QGIS)": original["parametros"][k]["valor"], "Automática": round(res[rk], dec),
+        } for k, (rk, dec) in claves.items()]), use_container_width=True, hide_index=True)
+        a_eq = original["parametros"]["area"]["valor"]
+        if a_eq and abs(res["area_km2"] - a_eq) / a_eq > 0.1:
             st.warning(f"Las áreas difieren en {abs(res['area_km2'] - a_eq) / a_eq * 100:.0f} %: el punto de cierre "
                        "automático no corresponde a la misma cuenca del equipo. Ajuste el punto en el panel de arriba.")
 
@@ -720,9 +613,8 @@ def seccion_mapa(cuenca):
         st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
 
 
-# Sobre el mapa base oscuro: del celeste suave (orden 1) al amarillo intenso (órdenes altos)
-COLORES_ORDEN = [[120, 200, 240], [60, 160, 255], [0, 210, 200], [120, 230, 90], [255, 220, 0],
-                 [255, 150, 0], [255, 70, 70], [255, 255, 255]]
+COLORES_ORDEN = [[125, 190, 230], [70, 150, 215], [30, 110, 190], [15, 75, 160], [10, 50, 125],
+                 [6, 32, 90], [3, 18, 60], [0, 0, 40]]
 UMBRALES_RED = [0.05, 0.1, 0.25, 0.5, 1.0]
 
 
@@ -768,24 +660,27 @@ def seccion_red(cuenca):
     m4.metric("Frecuencia de cauces", f"{n_total / area:.2f} cauces/km²",
               help="Fs = número total de cauces / área (Horton, 1945).")
 
-    # Mapa: límite de la cuenca, una capa de cauces por orden y el número de orden en cada tramo
+    # Mapa: límite punteado como en QGIS, cauces por orden y número de orden en cada tramo
     poligono = [[lon, lat] for lat, lon in res["contorno"]]
-    capas = [pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
-                       get_fill_color=[255, 255, 255, 40], get_line_color=[220, 50, 60],
-                       line_width_min_pixels=2, stroked=True, filled=True)]
-    for u in range(1, red["orden_max"] + 1):
-        datos_u = [{"path": t["camino"]} for t in red["tramos"] if t["orden"] == u]
-        capas.append(pdk.Layer("PathLayer", data=datos_u, get_path="path",
-                               get_color=COLORES_ORDEN[min(u, len(COLORES_ORDEN)) - 1],
-                               width_min_pixels=round(1 + 1.2 * (u - 1)), get_width=1))
+    tramos = [{"path": t["camino"], "orden": t["orden"],
+               "color": COLORES_ORDEN[min(t["orden"], len(COLORES_ORDEN)) - 1],
+               "ancho": 1 + 1.2 * (t["orden"] - 1)} for t in red["tramos"]]
+    capas = [
+        pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
+                  get_fill_color=[255, 255, 255, 70], get_line_color=[220, 50, 60], line_width_min_pixels=2,
+                  stroked=True, filled=True),
+        pdk.Layer("PathLayer", data=sorted(tramos, key=lambda t: t["orden"]), get_path="path",
+                  get_color="color", get_width="ancho", width_units="pixels", cap_rounded=True,
+                  joint_rounded=True, pickable=True),
+    ]
     if con_numeros:
         muchos = len(red["tramos"]) > 400
         etiquetas = [{"pos": t["camino"][len(t["camino"]) // 2], "texto": str(t["orden"])}
                      for t in red["tramos"] if len(t["camino"]) > 1
                      and (not muchos or (t["orden"] >= 2 and t["longitud_km"] >= 0.8))]
         capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="pos", get_text="texto",
-                               get_size=13, get_color=[20, 20, 20], background=True,
-                               get_background_color=[255, 255, 255, 220]))
+                               get_size=12, get_color=[20, 20, 20], background=True,
+                               get_background_color=[255, 255, 255, 200], font_weight=700))
     lat_c, lon_c = res["cierre_ajustado"]
     capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}], get_position="[lon, lat]",
                            get_fill_color=[220, 38, 38], get_radius=80, radius_min_pixels=5))
@@ -796,7 +691,7 @@ def seccion_red(cuenca):
         layers=capas,
         initial_view_state=pdk.ViewState(latitude=(max(lats) + min(lats)) / 2, longitude=(max(lons) + min(lons)) / 2,
                                          zoom=max(8.0, min(15.0, math.log2(360 / extension) - 0.5))),
-        tooltip=False), height=640)
+        tooltip={"text": "Cauce de orden {orden}"}), height=640)
     leyenda = " ".join(
         f"<span style='display:inline-flex;align-items:center;gap:6px;margin-right:16px'>"
         f"<span style='display:inline-block;width:28px;height:{2 + 1.2 * (u - 1):.0f}px;"
