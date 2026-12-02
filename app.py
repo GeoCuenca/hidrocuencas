@@ -1,5 +1,5 @@
 """
-app.py — HidroCuencas
+app.py — GeoCuenca
 ---------------------
 Página web para consultar los datos principales de cuencas hidrográficas,
 con la fuente de cada dato para que se pueda verificar.
@@ -33,7 +33,7 @@ for _modulo in (calculos, clima_nasa, delineacion, estilo):
 # ---------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILO
 # ---------------------------------------------------------------
-st.set_page_config(page_title="HidroCuencas", page_icon="💧", layout="wide",
+st.set_page_config(page_title="GeoCuenca", page_icon="💧", layout="wide",
                    initial_sidebar_state="collapsed")
 
 estilo.aplicar()
@@ -150,7 +150,7 @@ def calcular_indices(cuenca):
 
 def pie_de_pagina():
     estilo.pie(
-        "HidroCuencas es un proyecto académico sin ánimo de lucro de la asignatura de Hidrología, Universidad de "
+        "GeoCuenca es un proyecto académico sin ánimo de lucro de la asignatura de Hidrología, Universidad de "
         "Pamplona. Los datos pertenecen a sus entidades (IDEAM, Corponor, CAS, municipios de Arboledas y Onzaga, "
         "ESA/Copernicus y NASA) y se usan sin fines comerciales. Cada valor indica su fuente para que pueda verificarse."
     )
@@ -160,7 +160,7 @@ def pie_de_pagina():
 # 4. PANTALLA 1 — INICIO: elegir la cuenca
 # ---------------------------------------------------------------
 def pantalla_inicio():
-    estilo.encabezado("HidroCuencas", "Consulte la forma, el relieve y el clima de cuencas hidrográficas. "
+    estilo.encabezado("GeoCuenca", "Consulte la forma, el relieve y el clima de cuencas hidrográficas. "
                       "Cada dato indica de dónde sale, para que usted lo pueda verificar.")
 
     izq, _ = st.columns([3, 2])
@@ -323,7 +323,7 @@ def cuenca_con_automatico(cuenca, res):
         if p and p["valor"] is None:
             p.update({
                 "valor": val, "tipo": "calculado",
-                "fuente": "Cálculo HidroCuencas sobre " + delineacion.FUENTE_DEM,
+                "fuente": "Cálculo GeoCuenca sobre " + delineacion.FUENTE_DEM,
                 "enlace": "https://registry.opendata.aws/copernicus-dem",
                 "fecha_consulta": pd.Timestamp.today().strftime("%Y-%m-%d"),
                 "licencia": delineacion.LICENCIA_DEM,

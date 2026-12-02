@@ -1,4 +1,4 @@
-# HidroCuencas 💧
+# GeoCuenca 💧
 
 Plataforma web para la **consulta trazable** de parámetros morfométricos e hidroclimáticos de cuencas
 hidrográficas. Caso de estudio: cuencas de **Arboledas** (Norte de Santander) y **Onzaga** (Santander), Colombia.

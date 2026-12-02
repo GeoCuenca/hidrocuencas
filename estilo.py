@@ -1,7 +1,7 @@
 """
 estilo.py
 ---------
-Identidad visual de HidroCuencas: curvas de nivel, paleta de páramo y río.
+Identidad visual de GeoCuenca: curvas de nivel, paleta de páramo y río.
 """
 
 import base64
