@@ -108,7 +108,29 @@ button:focus-visible, input:focus-visible { outline: 2px solid __RIO__; outline-
 """
 
 
+def _preparar_fondo():
+    """Si en static/ solo está la imagen original (pesada), crea una versión liviana fondo.jpg para la web."""
+    from pathlib import Path
+    carpeta = Path(__file__).parent / "static"
+    destino = carpeta / "fondo.jpg"
+    if destino.exists() or not carpeta.exists():
+        return
+    originales = [p for p in sorted(carpeta.glob("*.png")) + sorted(carpeta.glob("*.jp*g"))
+                  if not p.name.startswith("curva") and p.name != "fondo.jpg"]
+    if not originales:
+        return
+    try:
+        from PIL import Image
+        with Image.open(originales[0]) as im:
+            im = im.convert("RGB")
+            im.thumbnail((1920, 1080))
+            im.save(destino, "JPEG", quality=72, optimize=True, progressive=True)
+    except Exception:
+        pass  # sin imagen de fondo la página sigue funcionando con el color de base
+
+
 def aplicar():
+    _preparar_fondo()
     css = CSS
     for token, valor in {"__PARAMO__": PARAMO, "__RIO__": RIO, "__MUSGO__": MUSGO, "__ROCA__": ROCA,
                          "__CURVAS__": _curvas_de_nivel()}.items():
