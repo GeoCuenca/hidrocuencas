@@ -85,6 +85,7 @@ h1, h2, h3 { font-family: 'Archivo', sans-serif; font-stretch: 88%; letter-spaci
 .hc-tarjeta p { color: __MUSGO__; margin: 0; line-height: 1.45; min-height: 2.9em; }
 
 [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 12px; background: #FFFFFF; }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .hc-tarjeta) { border-radius: 12px; background: rgba(255, 255, 255, 0.95); }
 div.stButton > button[kind="primary"] { border-radius: 8px; min-height: 2.7rem; font-weight: 600; }
 div.stButton > button[kind="tertiary"] {
   color: __PARAMO__; font-weight: 600; font-size: 0.95rem; background: #E1EEF0;
