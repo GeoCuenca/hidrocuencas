@@ -70,11 +70,12 @@ def cargar_cuencas(fecha_modificacion):
 
 
 cuencas = cargar_cuencas(RUTA_DATOS.stat().st_mtime)
-por_id = {c["id"]: c for c in cuencas}
 
 # Estado de navegación (se guarda mientras el navegador esté abierto)
 st.session_state.setdefault("cuenca_id", None)
 st.session_state.setdefault("seccion", None)
+st.session_state.setdefault("cuencas_buscadas", {})  # cuencas encontradas con el buscador en esta sesión
+por_id = {c["id"]: c for c in cuencas} | st.session_state.cuencas_buscadas
 
 
 def ir(cuenca_id=None, seccion=None):
@@ -206,6 +207,125 @@ def pie_de_pagina():
 
 
 # ---------------------------------------------------------------
+# 3b. BÚSQUEDA DE CUENCAS NUEVAS (OpenStreetMap / Nominatim)
+# ---------------------------------------------------------------
+TIPOS_LUGAR = {"river": "Río", "stream": "Quebrada o arroyo", "canal": "Canal", "city": "Ciudad", "town": "Pueblo",
+               "village": "Poblado", "hamlet": "Caserío", "municipality": "Municipio", "locality": "Localidad",
+               "administrative": "Municipio", "suburb": "Barrio"}
+
+
+@st.cache_data(show_spinner=False, ttl=86400)
+def buscar_lugares(texto, solo_colombia):
+    """Busca lugares y ríos con el servicio Nominatim de OpenStreetMap (datos ODbL)."""
+    import requests
+    params = {"q": texto, "format": "jsonv2", "addressdetails": 1, "limit": 10, "accept-language": "es",
+              "polygon_geojson": 1, "polygon_threshold": 0.0005}
+    if solo_colombia:
+        params["countrycodes"] = "co"
+    r = requests.get("https://nominatim.openstreetmap.org/search", params=params, timeout=20, headers={
+        "User-Agent": "GeoCuenca/1.0 (proyecto académico, Universidad de Pamplona; robinsonmaceablanco08@gmail.com)"})
+    r.raise_for_status()
+    salida = []
+    for x in r.json():
+        cat, tipo = x.get("category"), x.get("type")
+        if cat not in ("place", "boundary", "waterway") or x.get("addresstype") in ("state", "country", "region"):
+            continue
+        lat, lon = float(x["lat"]), float(x["lon"])
+        if cat == "waterway":
+            # En OpenStreetMap los ríos se dibujan en el sentido del flujo: la desembocadura es el extremo final
+            # que no es el inicio de otro tramo
+            geo = x.get("geojson") or {}
+            tramos = ([geo["coordinates"]] if geo.get("type") == "LineString" else
+                      geo.get("coordinates", []) if geo.get("type") == "MultiLineString" else [])
+            inicios = {tuple(t[0]) for t in tramos if t}
+            finales = [tuple(t[-1]) for t in tramos if t and tuple(t[-1]) not in inicios]
+            if finales:
+                lon, lat = finales[0]
+        a = x.get("address", {})
+        salida.append({
+            "osm": f'{x.get("osm_type", "")[:1]}{x.get("osm_id")}', "nombre": x.get("name") or x["display_name"].split(",")[0],
+            "tipo": TIPOS_LUGAR.get(tipo, tipo), "es_rio": cat == "waterway", "lat": lat, "lon": lon,
+            "municipio": a.get("city") or a.get("town") or a.get("village") or a.get("municipality")
+                         or a.get("county") or x.get("name"),
+            "departamento": a.get("state") or a.get("region") or "—", "pais": a.get("country") or "—",
+            "descripcion": x["display_name"]})
+    return salida
+
+
+def crear_cuenca_buscada(lugar):
+    """Cuenca con la misma estructura de las del JSON: todo se calcula con la delimitación automática."""
+    import copy
+    import datetime
+    plantilla = copy.deepcopy(cuencas[0]["parametros"])
+    for p in plantilla.values():
+        p.update(valor=None, fuente=None, enlace=None, fecha_consulta=None, licencia=None, metodo=None,
+                 tipo="calculado" if p.get("grupo") == "morfometria" else p.get("tipo"))
+    radio = 300 if lugar["es_rio"] else 1000
+    hoy = datetime.date.today().isoformat()
+    ubic = "la desembocadura del río según el sentido de dibujo de OpenStreetMap" if lugar["es_rio"] else \
+        f"el centro de «{lugar['nombre']}»"
+    return {
+        "id": f'busq_{lugar["osm"]}', "busqueda": True,
+        "nombre": f'Cuenca del {lugar["nombre"]}' if lugar["es_rio"] else f'Cuenca en {lugar["nombre"]}',
+        "corriente_principal": lugar["nombre"] if lugar["es_rio"] else None,
+        "municipio": lugar["municipio"], "departamento": lugar["departamento"], "pais": lugar["pais"],
+        "autoridad_ambiental": "por identificar", "ubicacion": {"lat": lugar["lat"], "lon": lugar["lon"]},
+        "parametros": plantilla, "referencias": [], "radio_max_grados": 0.32,
+        "punto_cierre": {"lat": lugar["lat"], "lon": lugar["lon"], "radio_snap_m": radio, "provisional": True,
+                         "fuente": f"Punto de cierre en {ubic}, según OpenStreetMap (Nominatim, consulta del {hoy}: "
+                                   f"{lugar['descripcion']}). Se ajusta a la celda con mayor acumulación de flujo "
+                                   f"dentro de {radio} m. Verifique que corresponda a la cuenca que busca."},
+    }
+
+
+def abrir_cuenca_buscada(lugar):
+    c = crear_cuenca_buscada(lugar)
+    st.session_state.cuencas_buscadas[c["id"]] = c
+    ir(c["id"])
+
+
+def bloque_busqueda_nueva(texto):
+    st.subheader("Buscar una cuenca nueva")
+    st.caption("La página ubica el lugar o el río en OpenStreetMap, delimita la cuenca con el Copernicus DEM y "
+               "calcula los mismos parámetros que en Onzaga y Arboledas: morfometría, red de drenaje, curva "
+               "hipsométrica, clima satelital y mapa. Funciona mejor con municipios, veredas, pueblos o ríos pequeños "
+               "y medianos.")
+    c1, c2 = st.columns([1.3, 1])
+    solo_co = c1.toggle("Buscar solo en Colombia", value=True, key="solo_co")
+    if c2.button(f"🔎 Buscar «{texto}» en el mapa", type="primary", use_container_width=True, key="btn_buscar"):
+        st.session_state.busqueda_hecha = (texto, solo_co)
+    if st.session_state.get("busqueda_hecha") != (texto, solo_co):
+        return
+    try:
+        with st.spinner("Buscando en OpenStreetMap…"):
+            lugares = buscar_lugares(texto, solo_co)
+    except Exception as e:
+        st.error(f"No se pudo consultar OpenStreetMap: {e}")
+        return
+    if not lugares:
+        st.warning("No se encontraron municipios, poblados ni ríos con ese nombre. Pruebe con otro nombre, agregue el "
+                   "departamento (por ejemplo, «Chitagá, Norte de Santander») o desactive «Buscar solo en Colombia».")
+        return
+    for i in range(0, len(lugares), 2):
+        cols = st.columns(2)
+        for col, lug in zip(cols, lugares[i:i + 2]):
+            with col:
+                with st.container(border=True, height=215):
+                    estilo.tarjeta("🌊" if lug["es_rio"] else "📍", lug["nombre"],
+                                   f'{lug["tipo"]} · {lug["municipio"]}, {lug["departamento"]} ({lug["pais"]})<br>'
+                                   + ("Cierre al final del tramo: " if lug["es_rio"] else "Centro: ")
+                                   + f'{lug["lat"]:.5f}, {lug["lon"]:.5f}')
+                    st.button("Delimitar y ver la cuenca", key=f'busq_{lug["osm"]}', on_click=abrir_cuenca_buscada,
+                              args=(lug,), type="primary", use_container_width=True)
+    if any(l["es_rio"] for l in lugares):
+        st.caption("🌊 OpenStreetMap divide los ríos en tramos: cada tarjeta de río cierra la cuenca en el extremo de "
+                   "aguas abajo de ese tramo. Elija el tramo cercano al municipio que le interesa; cuanto más aguas "
+                   "abajo, más grande la cuenca. Los 📍 municipios y poblados cierran la cuenca en el cauce principal "
+                   "más cercano a su centro.")
+    st.caption("Resultados de © colaboradores de OpenStreetMap (licencia ODbL), servicio Nominatim.")
+
+
+# ---------------------------------------------------------------
 # 4. PANTALLA 1 — INICIO: elegir la cuenca
 # ---------------------------------------------------------------
 def pantalla_inicio():
@@ -214,15 +334,16 @@ def pantalla_inicio():
 
     izq, _ = st.columns([3, 2])
     with izq:
-        busqueda = st.text_input("Buscar cuenca", placeholder="Buscar por nombre, municipio o departamento",
-                                 label_visibility="collapsed").strip().lower()
+        texto = st.text_input("Buscar cuenca", placeholder="Buscar por nombre, municipio, departamento o río",
+                              label_visibility="collapsed").strip()
+    busqueda = texto.lower()
     st.subheader("Cuencas disponibles")
 
-    lista = [c for c in cuencas
+    todas = cuencas + list(st.session_state.cuencas_buscadas.values())
+    lista = [c for c in todas
              if busqueda in f'{c["nombre"]} {c["municipio"]} {c["departamento"]} {c["pais"]}'.lower()]
     if not lista:
-        st.warning("No se encontró ninguna cuenca con ese criterio.")
-        return
+        st.info("No hay una cuenca guardada con ese nombre. Puede buscarla como cuenca nueva aquí abajo.")
 
     # Tarjetas grandes: 2 por fila (se centran si hay una sola)
     for i in range(0, len(lista), 2):
@@ -231,12 +352,14 @@ def pantalla_inicio():
         for col, c in zip(cols, grupo):
             with col:
                 with st.container(border=True, height=245):
-                    estilo.tarjeta("🏞️", c["nombre"],
+                    estilo.tarjeta("🔎" if c.get("busqueda") else "🏞️", c["nombre"],
                                    f"{c['municipio']}, {c['departamento']} ({c['pais']})<br>"
                                    f"Autoridad ambiental: {c['autoridad_ambiental']}<br>"
                                    f"Corriente principal: {c.get('corriente_principal') or 'por definir'}")
                     st.button("Ver cuenca", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
                               type="primary", use_container_width=True)
+    if texto:
+        bloque_busqueda_nueva(texto)
     pie_de_pagina()
 
 
@@ -262,6 +385,11 @@ def pantalla_menu(cuenca):
                       f"Corriente principal: {cuenca['corriente_principal']}" if cuenca.get("corriente_principal") else None)
     if cuenca.get("corriente_principal_nota"):
         st.caption(f'🟠 {cuenca["corriente_principal_nota"]}')
+    if cuenca.get("busqueda"):
+        st.info("🔎 Cuenca encontrada con el buscador. Todos sus datos se calculan automáticamente (Copernicus DEM, "
+                "NASA POWER) y quedan marcados como provisionales hasta revisar el punto de cierre en Morfometría. "
+                "No se guarda: se conserva mientras la página esté abierta. Para dejarla fija hay que agregarla a "
+                "datos/cuencas.json.")
     st.subheader("¿Qué quiere consultar?")
 
     claves = list(SECCIONES)
@@ -283,16 +411,17 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, version=5):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=5):
     # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos
     import delineacion
-    return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2)
+    return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2,
+                                 radio_max=radio_max)
 
 
 @st.cache_data(show_spinner=False, max_entries=40)
-def red_cache(lat, lon, radio_snap_m, area_objetivo_km2, umbral_km2):
+def red_cache(lat, lon, radio_snap_m, area_objetivo_km2, umbral_km2, radio_max=0.64):
     import delineacion
-    res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2)
+    res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
     return delineacion.red_strahler(res["_red"], umbral_km2)
 
 
@@ -303,7 +432,7 @@ def red_por_defecto(cuenca):
         return None
     try:
         return red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
-                         cuenca.get("umbral_red_km2", 0.1))
+                         cuenca.get("umbral_red_km2", 0.1), radio_maximo(cuenca))
     except Exception:
         return None
 
@@ -339,6 +468,12 @@ def coincide_con_equipo(cuenca, res):
     return bool(res and a_eq and abs(res["area_km2"] - a_eq) / a_eq <= 0.10)
 
 
+def radio_maximo(cuenca):
+    """Medio lado máximo (grados) de la ventana del DEM. Las cuencas buscadas usan una ventana menor para que el
+    servidor no se quede sin memoria con ríos muy grandes."""
+    return cuenca.get("radio_max_grados", 0.64)
+
+
 def cierre_provisional(cuenca):
     if st.session_state.get(f'cierre_{cuenca["id"]}'):
         return False
@@ -351,7 +486,8 @@ def resultado_automatico(cuenca, mostrar_errores=True):
         return None
     try:
         with st.spinner("Descargando el DEM y delimitando la cuenca… (la primera vez puede tardar 1–2 minutos)"):
-            return delimitar_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca))
+            return delimitar_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
+                                   radio_maximo(cuenca))
     except ImportError:
         if mostrar_errores:
             st.error("Falta instalar la librería **rasterio**. En la terminal ejecute:  `pip install rasterio`  "
@@ -582,7 +718,9 @@ def seccion_morfometria(cuenca):
         st.success(f"Cuenca delimitada automáticamente: {res['area_km2']:.2f} km² "
                    f"(punto de cierre ajustado {res['desplazamiento_snap_m']:.0f} m hacia el cauce).")
         if res["toca_borde"]:
-            st.warning("La cuenca llegó al borde del área descargada: el resultado puede estar incompleto.")
+            st.warning("La cuenca llegó al borde del área descargada: es más grande de lo que esta herramienta puede "
+                       "delimitar y el resultado está INCOMPLETO. Mueva el punto de cierre aguas arriba (panel de "
+                       "arriba) para trabajar con una cuenca más pequeña.")
         if cierre_provisional(cuenca):
             st.warning("🟠 Resultados PROVISIONALES: dependen de un punto de cierre provisional (ver el panel de arriba).")
     original = cuenca
@@ -820,7 +958,8 @@ def seccion_red(cuenca):
     con_numeros = c2.toggle("Mostrar el número de orden", value=True, key=f'num_{cuenca["id"]}')
     punto = punto_de_cierre(cuenca)
     with st.spinner("Calculando la red de drenaje y el orden de Strahler…"):
-        red = red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca), umbral)
+        red = red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca), umbral,
+                        radio_maximo(cuenca))
     if not red["tramos"]:
         st.warning("Con este umbral no aparece ningún cauce. Elija un umbral menor.")
         return
