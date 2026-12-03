@@ -283,7 +283,7 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, version=3):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, version=5):
     # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos
     import delineacion
     return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2)
@@ -432,46 +432,115 @@ def fase_erosiva(hi):
     return "Vejez (relieve ampliamente erosionado)"
 
 
+# Curvas de referencia de las etapas del ciclo erosivo (formas descritas por Strahler, 1952)
+REFERENCIAS_HIPS = [
+    ("Etapa de juventud", lambda x: 1 - x ** 2, "#E06666", [6, 4]),
+    ("Etapa de madurez", lambda x: 1 - x, "#6AA84F", [2, 3]),
+    ("Etapa de vejez", lambda x: (1 - x) ** 2, "#45A29E", [8, 3, 2, 3]),
+]
+
+
+def grafica_hipsometrica(linea, marcadores, nombre):
+    """linea y marcadores: listas de (a/A, h/H). Devuelve el gráfico con la curva y las tres de referencia."""
+    import altair as alt
+    xs = [k / 50 for k in range(51)]
+    filas = [{"a/A": a, "h/H": h, "Curva": nombre, "i": k} for k, (a, h) in enumerate(linea)]
+    for etiqueta, f, _, _ in REFERENCIAS_HIPS:
+        filas += [{"a/A": x, "h/H": f(x), "Curva": etiqueta, "i": k} for k, x in enumerate(xs)]
+    dominio = [nombre] + [r[0] for r in REFERENCIAS_HIPS]
+    colores = ["#2E75B6"] + [r[2] for r in REFERENCIAS_HIPS]
+    trazos = [[1, 0]] + [r[3] for r in REFERENCIAS_HIPS]
+    eje = dict(values=[0, 0.2, 0.4, 0.6, 0.8, 1.0], format=".1f", grid=True, gridColor="#8C8C8C", gridOpacity=0.45,
+               titleFontSize=14, titleFontWeight="bold", labelFontSize=12, titleColor="#1F1F1F", labelColor="#1F1F1F")
+    x = alt.X("a/A:Q", title="Área relativa (a/A)", scale=alt.Scale(domain=[0, 1], nice=False), axis=alt.Axis(**eje))
+    y = alt.Y("h/H:Q", title="Altura relativa (h/H)", scale=alt.Scale(domain=[0, 1], nice=False), axis=alt.Axis(**eje))
+    leyenda = alt.Legend(orient="bottom", columns=2, title=None, labelFontSize=13, symbolStrokeWidth=3,
+                         symbolType="stroke", symbolSize=500, columnPadding=30)
+    # color y tipo de trazo con el mismo campo y la misma leyenda: Vega-Lite las une en una sola
+    color = alt.Color("Curva:N", scale=alt.Scale(domain=dominio, range=colores), legend=leyenda)
+    trazo = alt.StrokeDash("Curva:N", scale=alt.Scale(domain=dominio, range=trazos), legend=leyenda)
+    datos = pd.DataFrame(filas)
+    lineas = alt.Chart(datos).mark_line(strokeWidth=2).encode(
+        x=x, y=y, color=color, strokeDash=trazo, order="i:Q",
+        size=alt.condition(alt.datum.Curva == nombre, alt.value(3.2), alt.value(1.6)),
+        tooltip=[alt.Tooltip("Curva:N"), alt.Tooltip("a/A:Q", format=".3f"), alt.Tooltip("h/H:Q", format=".3f")])
+    puntos = alt.Chart(pd.DataFrame([{"a/A": a, "h/H": h, "Curva": nombre} for a, h in marcadores])).mark_point(
+        filled=True, size=75, color="#2E75B6", opacity=1, stroke="#1F4E79", strokeWidth=1).encode(
+        x=x, y=y, tooltip=[alt.Tooltip("a/A:Q", format=".3f"), alt.Tooltip("h/H:Q", format=".3f")])
+    return ((lineas + puntos).properties(width=640, height=470)
+            .configure_view(stroke="#8C8C8C", strokeWidth=1).configure(background="#FFFFFF", padding=16))
+
+
+def curva_desde_tabla(datos):
+    """(línea, marcadores, cota mínima, cota máxima) a partir de una tabla de cotas y áreas acumuladas bajo cada cota.
+    Si la primera clase ya trae área, sus cotas son límites superiores y se agrega el límite inferior (área 0)."""
+    datos = list(datos)
+    if len(datos) >= 2 and datos[0]["area_acum_m2"] > 0:
+        datos.insert(0, {"cota": datos[0]["cota"] - (datos[1]["cota"] - datos[0]["cota"]), "area_acum_m2": 0})
+    hmin, hmax, a_total = datos[0]["cota"], datos[-1]["cota"], datos[-1]["area_acum_m2"]
+    pts = [(1 - x["area_acum_m2"] / a_total, (x["cota"] - hmin) / (hmax - hmin)) for x in datos]
+    return pts, pts, hmin, hmax
+
+
 def seccion_hipsometria(cuenca, res):
     hip = cuenca.get("hipsometria") or {}
     datos = hip.get("datos") or []
-    curvas = []
-    if datos:
-        cotas = [x["cota"] for x in datos]
-        acum = [x["area_acum_m2"] for x in datos]
-        hmin, hmax, a_total = cotas[0], cotas[-1], acum[-1]
-        for c, a in zip(cotas, acum):
-            curvas.append({"a/A": 1 - a / a_total, "h/H": (c - hmin) / (hmax - hmin), "Curva": "Equipo"})
-    if res and res.get("curva_hipsometrica"):
-        for h_rel, a_rel in res["curva_hipsometrica"]:
-            curvas.append({"a/A": a_rel, "h/H": h_rel, "Curva": "Delimitación automática"})
-    imagen = Path(__file__).parent / hip["imagen"] if hip.get("imagen") else None
-    hay_imagen = bool(imagen and imagen.exists())
-    if not curvas and not hip:
-        return
+    nombre = f'Cuenca de {cuenca["municipio"]}'
     st.subheader("Curva hipsométrica")
-    if hay_imagen:
-        st.image(str(imagen), caption=f'Curva hipsométrica elaborada por el equipo. Fuente: {hip["fuente"]}')
-    if curvas:
-        if hay_imagen:
-            st.caption("Comparación con la curva calculada sobre la delimitación automática:")
-        st.line_chart(pd.DataFrame(curvas), x="a/A", y="h/H", color="Curva")
-    filas = []
+    resumen = []
+
+    if res and res.get("hipsometria_clases"):
+        hmin, hmax = res["cota_min_m"], res["cota_max_cuenca_m"]
+        rel = hmax - hmin
+        linea = [(a, h) for h, a in res["curva_hipsometrica"]]
+        clases = res["hipsometria_clases"]
+        marcadores = [(c["area_sobre_km2"] / res["area_km2"], (c["cota"] - hmin) / rel) for c in clases]
+        st.altair_chart(grafica_hipsometrica(linea, marcadores, nombre), use_container_width=False)
+        hi = res["integral_hipsometrica"]
+        resumen.append({"Curva": "Cuenca completa (delimitación)", "Integral hipsométrica": round(hi, 3),
+                        "Fase del ciclo erosivo": fase_erosiva(hi), "Cota mínima (m)": round(hmin),
+                        "Cota mediana (m)": round(res["cota_mediana_m"]), "Altitud media (m)": round(res["altitud_media_m"]),
+                        "Cota máxima (m)": round(hmax), "Relieve (m)": round(rel)})
+        with st.expander(f'📋 Tabla de la curva hipsométrica (clases cada {res["hipsometria_intervalo_m"]} m)'):
+            tabla = pd.DataFrame([{
+                "Cota (m s.n.m.)": c["cota"], "Área bajo la cota (km²)": round(c["area_bajo_km2"], 3),
+                "Área sobre la cota (km²)": round(c["area_sobre_km2"], 3),
+                "Área relativa a/A": round(c["area_sobre_km2"] / res["area_km2"], 4),
+                "Altura relativa h/H": round((c["cota"] - hmin) / rel, 4)} for c in clases])
+            st.dataframe(tabla, use_container_width=True, hide_index=True)
+            st.download_button("⬇️ Descargar tabla (CSV)", tabla.to_csv(index=False).encode("utf-8-sig"),
+                               file_name=f'curva_hipsometrica_{cuenca["id"]}.csv', mime="text/csv",
+                               key=f'hip_csv_{cuenca["id"]}')
+    elif datos:
+        linea, marcadores, hmin, hmax = curva_desde_tabla(datos)
+        st.altair_chart(grafica_hipsometrica(linea, marcadores, nombre), use_container_width=False)
+
     if hip:
-        filas.append({"Curva": "Equipo", "Integral hipsométrica": round(hip["integral"], 3),
-                      "Fase del ciclo erosivo": fase_erosiva(hip["integral"]),
-                      "Cota mediana (m)": round(hip["cota_mediana"], 1) if hip.get("cota_mediana") else None,
-                      "Relieve (m)": round(datos[-1]["cota"] - datos[0]["cota"], 1) if datos else None})
-    if res and res.get("integral_hipsometrica") is not None:
-        filas.append({"Curva": "Delimitación automática", "Integral hipsométrica": round(res["integral_hipsometrica"], 3),
-                      "Fase del ciclo erosivo": fase_erosiva(res["integral_hipsometrica"]),
-                      "Cota mediana (m)": None,
-                      "Relieve (m)": round(res["cota_max_cuenca_m"] - res["cota_min_m"], 1)})
-    st.dataframe(pd.DataFrame(filas), use_container_width=True, hide_index=True)
+        resumen.append({"Curva": "Reporte del equipo (QGIS)", "Integral hipsométrica": round(hip["integral"], 3),
+                        "Fase del ciclo erosivo": fase_erosiva(hip["integral"]),
+                        "Cota mínima (m)": round(curva_desde_tabla(datos)[2]) if datos else None,
+                        "Cota mediana (m)": round(hip["cota_mediana"]) if hip.get("cota_mediana") else None,
+                        "Altitud media (m)": None,
+                        "Cota máxima (m)": round(datos[-1]["cota"]) if datos else None,
+                        "Relieve (m)": round(datos[-1]["cota"] - curva_desde_tabla(datos)[2]) if datos else None})
+    if resumen:
+        st.dataframe(pd.DataFrame(resumen), use_container_width=True, hide_index=True)
+    st.caption("Cuenca completa: área sobre cada cota calculada con el área real de cada celda del Copernicus DEM; "
+               "integral = (altitud media − cota mínima) / relieve (Pike y Wilson, 1971). Fases según Strahler (1952): "
+               "juventud > 0,60; madurez 0,35–0,60; vejez < 0,35. Curvas de referencia idealizadas de cada etapa: "
+               "juventud h/H = 1 − (a/A)², madurez h/H = 1 − a/A, vejez h/H = (1 − a/A)².")
+
     if hip:
-        st.caption(f'Equipo: {hip["fuente"]}. {hip.get("nota", "")}')
-    st.caption("Automática: integral calculada como relación elevación-relieve (Pike y Wilson, 1971). "
-               "Fases según Strahler (1952): juventud > 0,60; madurez 0,35–0,60; vejez < 0,35.")
+        imagen = Path(__file__).parent / hip["imagen"] if hip.get("imagen") else None
+        with st.expander("Curva del reporte hipsométrico del equipo (QGIS)", expanded=not res):
+            if imagen and imagen.exists():
+                st.image(str(imagen))
+            elif datos and res and res.get("hipsometria_clases"):
+                linea, marcadores, _, _ = curva_desde_tabla(datos)
+                st.altair_chart(grafica_hipsometrica(linea, marcadores, "Reporte del equipo"),
+                                use_container_width=False)
+            st.caption(f'Fuente: {hip["fuente"]}. {hip.get("nota", "")}')
+
 
 def panel_delimitacion(cuenca):
     pc = punto_de_cierre(cuenca)
