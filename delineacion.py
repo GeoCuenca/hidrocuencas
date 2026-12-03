@@ -282,8 +282,29 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
     r_ini, c_ini = divmod(i_lejana, cols)
     long_recta_m = math.hypot((c_ini - cc) * dxm, (r_ini - rc) * dy)
     rango = hmax - hmin if hmax > hmin else 1.0
-    # Curva hipsométrica: fracción del área (a/A) que está por encima de cada altura relativa (h/H)
-    curva_hip = [(float(k / 20), float((elev >= hmin + k / 20 * rango).mean())) for k in range(21)]
+    # Curva hipsométrica: fracción del área (a/A) que está por encima de cada altura relativa (h/H),
+    # ponderada por el área real de cada celda (las celdas cambian de tamaño con la latitud)
+    peso = area_celda[np.nonzero(mascara)[0]]
+    orden_e = np.argsort(elev)
+    elev_ord, area_bajo = elev[orden_e], np.cumsum(peso[orden_e])
+    a_tot = float(area_bajo[-1])
+
+    def area_sobre(cota):  # m² de la cuenca con cota >= cota
+        k = np.searchsorted(elev_ord, cota, side="left")
+        return a_tot - (float(area_bajo[k - 1]) if k > 0 else 0.0)
+
+    curva_hip = [(k / 100, area_sobre(hmin + k / 100 * rango) / a_tot) for k in range(101)]
+    # Clases de cota con un intervalo redondo que deje entre 10 y 20 clases (como el reporte de QGIS)
+    intervalo = next((d for d in (10, 20, 25, 50, 100, 200, 250, 500, 1000) if rango / d <= 20), 1000)
+    cotas_cl = [hmin] + [c for c in np.arange(math.floor(hmin / intervalo) * intervalo + intervalo, hmax, intervalo)
+                         if c - hmin > intervalo * 0.2 and hmax - c > intervalo * 0.2] + [hmax]
+    clases_hip = [{"cota": round(float(c), 1), "area_sobre_km2": area_sobre(c) / 1e6,
+                   "area_bajo_km2": (a_tot - area_sobre(c)) / 1e6 if c < hmax else a_tot / 1e6}
+                  for c in cotas_cl]
+    clases_hip[0]["area_bajo_km2"] = 0.0
+    clases_hip[-1]["area_sobre_km2"] = 0.0
+    k_med = int(np.searchsorted(area_bajo, a_tot / 2))
+    cota_mediana = float(elev_ord[min(k_med, elev_ord.size - 1)])
     resultado = {
         "area_km2": area_m2 / 1e6,
         "perimetro_km": perimetro_m / 1000,
@@ -298,6 +319,9 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
         "pendiente_media_cuenca_pct": pendiente_media_pct,
         "longitud_recta_cauce_km": long_recta_m / 1000,
         "curva_hipsometrica": curva_hip,
+        "hipsometria_clases": clases_hip,
+        "hipsometria_intervalo_m": intervalo,
+        "cota_mediana_m": cota_mediana,
         "integral_hipsometrica": float((elev.mean() - hmin) / rango),
         "celdas": int(mascara.sum()),
         "toca_borde": toca_borde,
