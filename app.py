@@ -278,6 +278,16 @@ def crear_cuenca_buscada(lugar):
     }
 
 
+def quitar_cuenca_buscada(cuenca_id):
+    """Elimina de la sesión una cuenca buscada (nunca las del JSON) y los ajustes que se hicieron sobre ella."""
+    if cuenca_id in por_id and not por_id[cuenca_id].get("busqueda"):
+        return
+    st.session_state.cuencas_buscadas.pop(cuenca_id, None)
+    for clave in [k for k in st.session_state if str(k).endswith(f"_{cuenca_id}")]:
+        del st.session_state[clave]
+    ir()
+
+
 def abrir_cuenca_buscada(lugar):
     c = crear_cuenca_buscada(lugar)
     st.session_state.cuencas_buscadas[c["id"]] = c
@@ -356,8 +366,16 @@ def pantalla_inicio():
                                    f"{c['municipio']}, {c['departamento']} ({c['pais']})<br>"
                                    f"Autoridad ambiental: {c['autoridad_ambiental']}<br>"
                                    f"Corriente principal: {c.get('corriente_principal') or 'por definir'}")
-                    st.button("Ver cuenca", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
-                              type="primary", use_container_width=True)
+                    if c.get("busqueda"):
+                        b1, b2 = st.columns([2, 1])
+                        b1.button("Ver cuenca", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
+                                  type="primary", use_container_width=True)
+                        b2.button("🗑️ Quitar", key=f'quitar_{c["id"]}', on_click=quitar_cuenca_buscada,
+                                  args=(c["id"],), use_container_width=True,
+                                  help="Quita esta cuenca buscada de la portada. Onzaga y Arboledas no se pueden quitar.")
+                    else:
+                        st.button("Ver cuenca", key=f'sel_{c["id"]}', on_click=ir, args=(c["id"],),
+                                  type="primary", use_container_width=True)
     if texto:
         bloque_busqueda_nueva(texto)
     pie_de_pagina()
@@ -390,6 +408,8 @@ def pantalla_menu(cuenca):
                 "NASA POWER) y quedan marcados como provisionales hasta revisar el punto de cierre en Morfometría. "
                 "No se guarda: se conserva mientras la página esté abierta. Para dejarla fija hay que agregarla a "
                 "datos/cuencas.json.")
+        st.button("🗑️ Quitar esta cuenca de la portada", key=f'quitar_menu_{cuenca["id"]}',
+                  on_click=quitar_cuenca_buscada, args=(cuenca["id"],))
     st.subheader("¿Qué quiere consultar?")
 
     claves = list(SECCIONES)
