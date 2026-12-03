@@ -638,6 +638,73 @@ def curva_desde_tabla(datos):
     return pts, pts, hmin, hmax
 
 
+def margen_error_hipsometria(hip, datos, res):
+    """Diferencias entre la curva de la página (Copernicus DEM) y la del equipo en QGIS, con QGIS como referencia."""
+    st.markdown("#### Margen de error: página web vs. QGIS")
+    filas = []
+
+    def fila(nombre, web, qgis, dec, unidad):
+        if web is None or qgis is None:
+            return
+        dif = web - qgis
+        filas.append({"Indicador": nombre, "Unidad": unidad, "Página web": round(web, dec), "QGIS": round(qgis, dec),
+                      "Diferencia (web − QGIS)": round(dif, dec),
+                      "Error relativo (%)": round(abs(dif) / abs(qgis) * 100, 2) if qgis else None})
+
+    fila("Integral hipsométrica", res["integral_hipsometrica"], hip.get("integral"), 3, "—")
+    if datos:
+        _, _, hmin_q, hmax_q = curva_desde_tabla(datos)
+        fila("Cota mínima", res["cota_min_m"], hmin_q, 1, "m s.n.m.")
+        fila("Cota mediana", res.get("cota_mediana_m"), hip.get("cota_mediana"), 1, "m s.n.m.")
+        fila("Cota máxima", res["cota_max_cuenca_m"], hmax_q, 1, "m s.n.m.")
+        fila("Relieve", res["cota_max_cuenca_m"] - res["cota_min_m"], hmax_q - hmin_q, 1, "m")
+    st.dataframe(pd.DataFrame(filas), use_container_width=True, hide_index=True)
+    st.caption("Diferencia = valor de la página − valor de QGIS. Error relativo = |página − QGIS| / QGIS × 100, "
+               "tomando QGIS (delimitación del equipo) como valor de referencia.")
+
+    if datos:
+        # Error de la curva: a/A de la página en las mismas alturas relativas h/H de cada clase de QGIS
+        linea_q, _, _, _ = curva_desde_tabla(datos)
+        hs = [h for h, _ in res["curva_hipsometrica"]]
+        as_ = [a for _, a in res["curva_hipsometrica"]]
+
+        def a_web(h):
+            for k in range(1, len(hs)):
+                if h <= hs[k]:
+                    t = (h - hs[k - 1]) / (hs[k] - hs[k - 1]) if hs[k] > hs[k - 1] else 0
+                    return as_[k - 1] + t * (as_[k] - as_[k - 1])
+            return as_[-1]
+
+        puntos = [{"h/H": round(h, 4), "a/A QGIS": round(a, 4), "a/A página": round(a_web(h), 4),
+                   "Diferencia (puntos %)": round((a_web(h) - a) * 100, 2)} for a, h in linea_q]
+        difs = [p["Diferencia (puntos %)"] for p in puntos]
+        eam = sum(abs(x) for x in difs) / len(difs)
+        ecm = (sum(x * x for x in difs) / len(difs)) ** 0.5
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Error absoluto medio de la curva", f"{eam:.2f} puntos %",
+                  help="Promedio de |a/A página − a/A QGIS| en las alturas relativas de las clases de QGIS.")
+        c2.metric("Raíz del error cuadrático medio", f"{ecm:.2f} puntos %",
+                  help="RMSE = √(promedio de las diferencias al cuadrado). Castiga más las diferencias grandes.")
+        c3.metric("Diferencia máxima", f"{max(difs, key=abs):.2f} puntos %",
+                  help="La mayor diferencia de a/A entre las dos curvas a una misma altura relativa.")
+        with st.expander("Diferencia punto por punto entre las dos curvas"):
+            st.dataframe(pd.DataFrame(puntos), use_container_width=True, hide_index=True)
+            st.caption("Para cada clase de QGIS se toma su altura relativa h/H y se compara su área relativa a/A con "
+                       "la de la página a la misma h/H (interpolación lineal en la curva de 101 puntos). Un punto "
+                       "porcentual = 0,01 de a/A.")
+    else:
+        st.caption("El reporte de QGIS de esta cuenca solo trae la integral, así que solo se puede comparar ese valor. "
+                   "Si cargan la tabla de cotas y áreas de QGIS, la página también calcula el error de la curva "
+                   "punto por punto.")
+    rel_hi = abs(res["integral_hipsometrica"] - hip["integral"]) / hip["integral"] * 100 if hip.get("integral") else 0
+    if rel_hi > 20:
+        st.warning("🟠 La diferencia es grande. Antes de usarla como margen de error, revise que las dos curvas "
+                   "correspondan a la misma cuenca y a un DEM completo. " + (hip.get("nota") or ""))
+    else:
+        st.caption("Las diferencias se explican por el DEM (Copernicus GLO-30 en la página; el que usó el equipo en "
+                   "QGIS), su resolución y el método de cálculo de la integral (relación elevación-relieve en la página).")
+
+
 def seccion_hipsometria(cuenca, res):
     hip = cuenca.get("hipsometria") or {}
     datos = hip.get("datos") or []
@@ -680,7 +747,10 @@ def seccion_hipsometria(cuenca, res):
                         "Cota máxima (m)": round(datos[-1]["cota"]) if datos else None,
                         "Relieve (m)": round(datos[-1]["cota"] - curva_desde_tabla(datos)[2]) if datos else None})
     if resumen:
-        st.dataframe(pd.DataFrame(resumen), use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(resumen).astype(object).where(pd.DataFrame(resumen).notna(), "—"),
+                     use_container_width=True, hide_index=True)
+    if hip and res and res.get("hipsometria_clases"):
+        margen_error_hipsometria(hip, datos, res)
     st.caption("Cuenca completa: área sobre cada cota calculada con el área real de cada celda del Copernicus DEM; "
                "integral = (altitud media − cota mínima) / relieve (Pike y Wilson, 1971). Fases según Strahler (1952): "
                "juventud > 0,60; madurez 0,35–0,60; vejez < 0,35. Curvas de referencia idealizadas de cada etapa: "
