@@ -17,15 +17,15 @@
       "parametros": {
         "area": {
           "nombre": "Área",
-          "valor": 373.21,
+          "valor": null,
           "unidad": "km²",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Curva hipsométrica de la cuenca de Arboledas elaborada por el equipo del proyecto (entregada el 2026-12-02)",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-02",
-          "licencia": "Trabajo del equipo del proyecto",
-          "metodo": "Área total indicada en la curva hipsométrica del equipo (373,21 km²)."
+          "fecha_consulta": null,
+          "licencia": null,
+          "metodo": null
         },
         "perimetro": {
           "nombre": "Perímetro",
@@ -253,6 +253,13 @@
         "integral": 0.464,
         "imagen": "static/curva_hipsometrica_arboledas.png",
         "nota": "Según el equipo: HI = 0,464, etapa de madurez; distribución de elevaciones entre ≈900 y ≈4.000 m s.n.m."
+      },
+      "verificacion_qgis": {
+        "fuente": "Curva hipsométrica de la cuenca de Arboledas elaborada por el equipo del proyecto (entregada el 2026-12-02)",
+        "fecha": "2026-12-02",
+        "valores": {
+          "area": 373.21
+        }
       }
     },
     {
@@ -271,39 +278,39 @@
       "parametros": {
         "area": {
           "nombre": "Área",
-          "valor": 142.96,
+          "valor": null,
           "unidad": "km²",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Área del polígono de la cuenca delimitada en QGIS."
+          "metodo": null
         },
         "perimetro": {
           "nombre": "Perímetro",
-          "valor": 71.87,
+          "valor": null,
           "unidad": "km",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Perímetro del polígono de la cuenca delimitada en QGIS."
+          "metodo": null
         },
         "longitud_axial": {
           "nombre": "Longitud axial",
-          "valor": 23.23,
+          "valor": null,
           "unidad": "km",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Longitud de la cuenca (Lb) según el reporte de QGIS."
+          "metodo": null
         },
         "longitud_cauce": {
           "nombre": "Longitud del cauce principal",
@@ -319,15 +326,15 @@
         },
         "longitud_total_cauces": {
           "nombre": "Longitud total de cauces",
-          "valor": 150.78,
+          "valor": null,
           "unidad": "km",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Longitud total de los cauces de la red extraída en QGIS."
+          "metodo": null
         },
         "cota_max": {
           "nombre": "Cota máxima del cauce",
@@ -355,15 +362,15 @@
         },
         "cota_max_cuenca": {
           "nombre": "Cota máxima de la cuenca",
-          "valor": 4162.93,
+          "valor": null,
           "unidad": "m s.n.m.",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Elevación máxima de la cuenca según el reporte de QGIS."
+          "metodo": null
         },
         "altitud_media": {
           "nombre": "Altitud media de la cuenca",
@@ -379,15 +386,15 @@
         },
         "pendiente_cuenca": {
           "nombre": "Pendiente media de la cuenca",
-          "valor": 34.04,
+          "valor": null,
           "unidad": "%",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Pendiente media de la cuenca en porcentaje según el reporte de QGIS (18,8°)."
+          "metodo": null
         },
         "longitud_recta_cauce": {
           "nombre": "Longitud en línea recta del cauce principal",
@@ -403,27 +410,27 @@
         },
         "numero_cauces": {
           "nombre": "Número total de cauces",
-          "valor": 177,
+          "valor": null,
           "unidad": "cauces",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Número total de tramos de cauce de la red extraída en QGIS."
+          "metodo": null
         },
         "orden_cuenca": {
           "nombre": "Orden de la cuenca (Strahler)",
-          "valor": 4,
+          "valor": null,
           "unidad": "—",
           "grupo": "morfometria",
           "tipo": "calculado",
-          "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+          "fuente": null,
           "enlace": null,
-          "fecha_consulta": "2026-12-03",
+          "fecha_consulta": null,
           "licencia": null,
-          "metodo": "Orden de Strahler más alto de la red extraída en QGIS."
+          "metodo": null
         },
         "precipitacion_media_anual": {
           "nombre": "Precipitación media anual",
@@ -754,7 +761,29 @@
           }
         ]
       },
-      "parametros_no_cargados_qgis": "Valores del REPORTE.dbf que no se cargaron porque salen mal desde QGIS: elevación mínima 0,00 m y cota final del cauce 212,13 m (el cierre está a ≈1910 m; parece que se contaron celdas sin dato como 0), y por lo mismo la elevación media (1935,35 m), el relieve (4162,93 m), la pendiente del cauce entre extremos (15,03 %), el gradiente (150,27 m/km) y los tiempos de concentración. La longitud del cauce principal (15,03 km) es menor que la longitud de la cuenca (23,23 km), lo que indica que el cauce principal quedó cortado. Mientras se corrigen, la página usa para esos datos la delimitación automática."
+      "verificacion_qgis": {
+        "fuente": "Reporte morfométrico del equipo en QGIS (REPORTE.dbf), elaborado por Robinson Macea Blanco",
+        "fecha": "2026-12-03",
+        "valores": {
+          "area": 142.96,
+          "perimetro": 71.87,
+          "longitud_axial": 23.23,
+          "longitud_total_cauces": 150.78,
+          "cota_max_cuenca": 4162.93,
+          "pendiente_cuenca": 34.04,
+          "numero_cauces": 177,
+          "orden_cuenca": 4
+        },
+        "indices": {
+          "Coeficiente de compacidad (Kc)": 1.7,
+          "Factor de forma (Kf)": 0.26,
+          "Relación de elongación (Re)": 0.58,
+          "Coeficiente de circularidad (Rc)": 0.35,
+          "Densidad de drenaje (Dd)": 1.05,
+          "Frecuencia de cauces (Fs)": 1.24
+        },
+        "nota": "Valores del REPORTE.dbf que no se usan en la verificación porque salen mal desde QGIS: elevación mínima 0,00 m y cota final del cauce 212,13 m (el cierre está a ≈1910 m; parece que se contaron celdas sin dato como 0), y por lo mismo la elevación media (1935,35 m), el relieve (4162,93 m), la pendiente del cauce entre extremos (15,03 %), el gradiente (150,27 m/km) y los tiempos de concentración. La longitud del cauce principal (15,03 km) es menor que la longitud de la cuenca (23,23 km), lo que indica que el cauce principal quedó cortado."
+      }
     }
   ]
 }
