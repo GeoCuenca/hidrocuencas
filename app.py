@@ -804,53 +804,23 @@ def panel_delimitacion(cuenca):
 
 
 def verificacion_qgis(ver, cuenca, indices_web):
-    """Compara los valores calculados por la página con los del equipo en QGIS (QGIS como referencia)."""
+    """Compara el área, el perímetro y la longitud axial de la página con los del equipo en QGIS."""
+    filas = []
+    for clave in ("area", "perimetro", "longitud_axial"):
+        p, qgis = cuenca["parametros"].get(clave), ver.get("valores", {}).get(clave)
+        if not p or p["valor"] is None or qgis is None:
+            continue
+        dif = p["valor"] - qgis
+        filas.append({"Parámetro": p["nombre"], "Unidad": p["unidad"], "Página web": p["valor"], "QGIS": qgis,
+                      "Diferencia (web − QGIS)": round(dif, 3), "Error relativo (%)": round(abs(dif) / qgis * 100, 2)})
+    if not filas:
+        return
     st.subheader("Verificación con QGIS")
     st.caption("Los valores de la página son los que calcula ella misma con el Copernicus DEM. Los de QGIS se usan "
                "solo para verificar que el cálculo está bien hecho.")
-    filas = []
-
-    def fila(nombre, unidad, web, qgis):
-        if web is None or qgis is None:
-            return
-        dif = web - qgis
-        filas.append({"Parámetro o índice": nombre, "Unidad": unidad, "Página web": web, "QGIS": qgis,
-                      "Diferencia (web − QGIS)": round(dif, 3),
-                      "Error relativo (%)": round(abs(dif) / abs(qgis) * 100, 2) if qgis else None})
-
-    for clave, qgis in ver.get("valores", {}).items():
-        p = cuenca["parametros"].get(clave)
-        if p:
-            fila(p["nombre"], p["unidad"], p["valor"], qgis)
-    for nombre, qgis in ver.get("indices", {}).items():
-        f = indices_web.get(nombre, {})
-        fila(nombre, f.get("Unidad", "—"), f.get("Valor"), qgis)
-    if not filas:
-        return
-    tabla = pd.DataFrame(filas)
-    st.dataframe(tabla, use_container_width=True, hide_index=True)
-    nombres = tabla["Parámetro o índice"]
-    red = nombres.str.contains("cauces|drenaje|Orden|Número", case=False)
-    pend = nombres.str.contains("Pendiente", case=False)
-    forma = tabla[~red & ~pend]
-    c1, c2, c3 = st.columns(3)
-    if len(forma):
-        c1.metric("Error medio: forma y tamaño", f"{forma['Error relativo (%)'].mean():.2f} %",
-                  help="Área, perímetro, longitud, cotas e índices de forma (Kc, Kf, Re, Rc).")
-    if red.any():
-        c2.metric("Error medio: red de drenaje", f"{tabla[red]['Error relativo (%)'].mean():.2f} %",
-                  help="Depende del umbral de acumulación con que cada programa extrae los cauces.")
-    if pend.any():
-        c3.metric("Error: pendiente media", f"{tabla[pend]['Error relativo (%)'].mean():.2f} %",
-                  help="Depende del DEM: el Copernicus es un modelo de superficie (incluye vegetación y construcciones) "
-                       "y su resolución y el método de cálculo de la pendiente cambian el resultado.")
+    st.dataframe(pd.DataFrame(filas), use_container_width=True, hide_index=True)
     st.caption(f'QGIS: {ver["fuente"]}' + (f' ({ver["fecha"]})' if ver.get("fecha") else "") + ". "
-               "Diferencia = página − QGIS. Error relativo = |página − QGIS| / QGIS × 100. Las diferencias en la red "
-               "de drenaje (longitud total, número de cauces, orden, Dd y Fs) se deben sobre todo al umbral de "
-               "acumulación con que cada programa extrae los cauces; la página usa el umbral de la sección Red de "
-               "drenaje.")
-    if ver.get("nota"):
-        st.warning(f'🟠 {ver["nota"]}')
+               "Diferencia = página − QGIS. Error relativo = |página − QGIS| / QGIS × 100.")
 
 
 def seccion_morfometria(cuenca):
