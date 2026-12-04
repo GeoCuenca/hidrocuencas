@@ -654,6 +654,7 @@ def margen_error_hipsometria(hip, datos, res):
     fila("Integral hipsométrica", res["integral_hipsometrica"], hip.get("integral"), 3, "—")
     if datos:
         _, _, hmin_q, hmax_q = curva_desde_tabla(datos)
+        hmin_q, hmax_q = hip.get("cota_min", hmin_q), hip.get("cota_max", hmax_q)
         fila("Cota mínima", res["cota_min_m"], hmin_q, 1, "m s.n.m.")
         fila("Cota mediana", res.get("cota_mediana_m"), hip.get("cota_mediana"), 1, "m s.n.m.")
         fila("Cota máxima", res["cota_max_cuenca_m"], hmax_q, 1, "m s.n.m.")
@@ -741,11 +742,12 @@ def seccion_hipsometria(cuenca, res):
     if hip:
         resumen.append({"Curva": "Reporte del equipo (QGIS)", "Integral hipsométrica": round(hip["integral"], 3),
                         "Fase del ciclo erosivo": fase_erosiva(hip["integral"]),
-                        "Cota mínima (m)": round(curva_desde_tabla(datos)[2]) if datos else None,
+                        "Cota mínima (m)": round(hip.get("cota_min") or curva_desde_tabla(datos)[2]) if datos else None,
                         "Cota mediana (m)": round(hip["cota_mediana"]) if hip.get("cota_mediana") else None,
                         "Altitud media (m)": None,
-                        "Cota máxima (m)": round(datos[-1]["cota"]) if datos else None,
-                        "Relieve (m)": round(datos[-1]["cota"] - curva_desde_tabla(datos)[2]) if datos else None})
+                        "Cota máxima (m)": round(hip.get("cota_max") or datos[-1]["cota"]) if datos else None,
+                        "Relieve (m)": round((hip.get("cota_max") or datos[-1]["cota"])
+                                             - (hip.get("cota_min") or curva_desde_tabla(datos)[2])) if datos else None})
     if resumen:
         st.dataframe(pd.DataFrame(resumen).astype(object).where(pd.DataFrame(resumen).notna(), "—"),
                      use_container_width=True, hide_index=True)
@@ -801,6 +803,48 @@ def panel_delimitacion(cuenca):
             st.info("Esta cuenca aún no tiene punto de cierre. Ingrese sus coordenadas y presione «Delimitar».")
 
 
+def verificacion_qgis(ver, cuenca, indices_web):
+    """Compara los valores calculados por la página con los del equipo en QGIS (QGIS como referencia)."""
+    st.subheader("Verificación con QGIS")
+    st.caption("Los valores de la página son los que calcula ella misma con el Copernicus DEM. Los de QGIS se usan "
+               "solo para verificar que el cálculo está bien hecho.")
+    filas = []
+
+    def fila(nombre, unidad, web, qgis):
+        if web is None or qgis is None:
+            return
+        dif = web - qgis
+        filas.append({"Parámetro o índice": nombre, "Unidad": unidad, "Página web": web, "QGIS": qgis,
+                      "Diferencia (web − QGIS)": round(dif, 3),
+                      "Error relativo (%)": round(abs(dif) / abs(qgis) * 100, 2) if qgis else None})
+
+    for clave, qgis in ver.get("valores", {}).items():
+        p = cuenca["parametros"].get(clave)
+        if p:
+            fila(p["nombre"], p["unidad"], p["valor"], qgis)
+    for nombre, qgis in ver.get("indices", {}).items():
+        f = indices_web.get(nombre, {})
+        fila(nombre, f.get("Unidad", "—"), f.get("Valor"), qgis)
+    if not filas:
+        return
+    tabla = pd.DataFrame(filas)
+    st.dataframe(tabla, use_container_width=True, hide_index=True)
+    errores = tabla["Error relativo (%)"].dropna()
+    forma = tabla[~tabla["Parámetro o índice"].str.contains("cauces|drenaje|Orden|Número", case=False)]
+    c1, c2 = st.columns(2)
+    c1.metric("Error relativo medio (todos)", f"{errores.mean():.2f} %")
+    if len(forma):
+        c2.metric("Error relativo medio (forma y relieve)", f"{forma['Error relativo (%)'].mean():.2f} %",
+                  help="Sin los datos de la red de drenaje, que dependen del umbral de acumulación de cada programa.")
+    st.caption(f'QGIS: {ver["fuente"]}' + (f' ({ver["fecha"]})' if ver.get("fecha") else "") + ". "
+               "Diferencia = página − QGIS. Error relativo = |página − QGIS| / QGIS × 100. Las diferencias en la red "
+               "de drenaje (longitud total, número de cauces, orden, Dd y Fs) se deben sobre todo al umbral de "
+               "acumulación con que cada programa extrae los cauces; la página usa el umbral de la sección Red de "
+               "drenaje.")
+    if ver.get("nota"):
+        st.warning(f'🟠 {ver["nota"]}')
+
+
 def seccion_morfometria(cuenca):
     panel_delimitacion(cuenca)
     res = resultado_automatico(cuenca)
@@ -817,6 +861,8 @@ def seccion_morfometria(cuenca):
     cuenca = cuenca_con_automatico(cuenca, res)
     red = red_por_defecto(original) if res else None
     equipo_aparte = original.get("morfometria_equipo")
+    if original.get("parametros_no_cargados_qgis"):
+        st.warning(f'🟠 {original["parametros_no_cargados_qgis"]}')
     if res and equipo_aparte:
         st.info("La morfometría se calculó sobre la delimitación automática, que tiene la misma forma, el mismo punto "
                 "de cierre y la misma cota de salida que la delimitación del equipo en QGIS. El área y la cota máxima "
@@ -869,6 +915,8 @@ def seccion_morfometria(cuenca):
                      hide_index=True)
     st.caption("Cada índice se calcula automáticamente a partir de los parámetros básicos, "
                "con la fórmula y la referencia indicadas para que el cálculo se pueda rehacer.")
+    if original.get("verificacion_qgis"):
+        verificacion_qgis(original["verificacion_qgis"], cuenca, por_nombre)
 
     with st.expander("ⓘ Ver detalle de la fuente de cada parámetro"):
         for p in params.values():
