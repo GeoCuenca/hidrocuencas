@@ -767,22 +767,8 @@
         "valores": {
           "area": 142.96,
           "perimetro": 71.87,
-          "longitud_axial": 23.23,
-          "longitud_total_cauces": 150.78,
-          "cota_max_cuenca": 4162.93,
-          "pendiente_cuenca": 34.04,
-          "numero_cauces": 177,
-          "orden_cuenca": 4
-        },
-        "indices": {
-          "Coeficiente de compacidad (Kc)": 1.7,
-          "Factor de forma (Kf)": 0.26,
-          "Relación de elongación (Re)": 0.58,
-          "Coeficiente de circularidad (Rc)": 0.35,
-          "Densidad de drenaje (Dd)": 1.05,
-          "Frecuencia de cauces (Fs)": 1.24
-        },
-        "nota": "Valores del REPORTE.dbf que no se usan en la verificación porque salen mal desde QGIS: elevación mínima 0,00 m y cota final del cauce 212,13 m (el cierre está a ≈1910 m; parece que se contaron celdas sin dato como 0), y por lo mismo la elevación media (1935,35 m), el relieve (4162,93 m), la pendiente del cauce entre extremos (15,03 %), el gradiente (150,27 m/km) y los tiempos de concentración. La longitud del cauce principal (15,03 km) es menor que la longitud de la cuenca (23,23 km), lo que indica que el cauce principal quedó cortado."
+          "longitud_axial": 23.23
+        }
       }
     }
   ]
