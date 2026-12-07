@@ -26,8 +26,13 @@ import clima_nasa
 import delineacion
 import estilo
 
+try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
+    import exportar
+except ImportError:
+    exportar = None
+
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo):
+for _modulo in (calculos, clima_nasa, delineacion, estilo) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -945,9 +950,18 @@ def seccion_morfometria(cuenca):
             st.warning(f"Las áreas difieren en {abs(res['area_km2'] - a_eq) / a_eq * 100:.0f} %: el punto de cierre "
                        "automático no corresponde a la misma cuenca del equipo. Ajuste el punto en el panel de arriba.")
 
-    csv = pd.concat([tabla_param, tabla_ind.rename(columns={"Índice": "Parámetro"})], ignore_index=True)
-    st.download_button("⬇️ Descargar morfometría (CSV)", csv.to_csv(index=False).encode("utf-8-sig"),
-                       file_name=f'{cuenca["id"]}_morfometria.csv', mime="text/csv")
+    if exportar is None:
+        csv = pd.concat([tabla_param, tabla_ind.rename(columns={"Índice": "Parámetro"})], ignore_index=True)
+        st.download_button("⬇️ Descargar morfometría (CSV)", csv.to_csv(index=False, sep=";", decimal=",")
+                           .encode("utf-8-sig"), file_name=f'{cuenca["id"]}_morfometria.csv', mime="text/csv")
+        return
+    st.download_button(
+        "⬇️ Descargar morfometría (Excel)",
+        exportar.libro_morfometria(original, params, indices, res, red),
+        file_name=f'{cuenca["id"]}_morfometria.xlsx',
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary",
+        help="Libro de Excel con hojas: Resumen, Parámetros, Índices, Curva hipsométrica, Red de drenaje y "
+             "Verificación QGIS.")
 
 
 @st.cache_data(show_spinner=False, ttl=7 * 24 * 3600)
