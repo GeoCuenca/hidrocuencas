@@ -3,3 +3,4 @@ pandas>=2.0
 rasterio>=1.4
 pydeck
 requests
+openpyxl>=3.1
