@@ -1343,7 +1343,7 @@ def grafica_simulacion(sim, k=None):
         caudal_vista = caudal
     arriba = alt.Chart(lluvia).mark_bar(stroke="white", strokeWidth=0.3).encode(
         x=alt.X("inicio:Q", scale=escala_x, title=None, axis=alt.Axis(labels=False, ticks=False)), x2="fin:Q",
-        y=alt.Y("Lámina (mm):Q", stack=None, scale=alt.Scale(reverse=True), title="Lluvia (mm)"),
+        y=alt.Y("Lámina (mm):Q", stack=None, scale=alt.Scale(reverse=True), title="Lluvia (mm)"), y2=alt.datum(0),
         color=alt.Color("Tipo:N", scale=colores, legend=alt.Legend(orient="top", title=None)),
         opacity=alt.condition("datum['Ya cayó']", alt.value(1.0), alt.value(0.18)),
         tooltip=[alt.Tooltip("inicio:Q", title="Desde (h)", format=".2f"), alt.Tooltip("fin:Q", title="Hasta (h)", format=".2f"),
@@ -1484,7 +1484,7 @@ def seccion_lluvia(cuenca):
             st.altair_chart(grafica_idf(eq, hidrologia.PERIODOS), use_container_width=True)
             den = f"(D + {eq['c']:g})^{{{eq['n']:.4f}}}" if eq.get("c") else f"D^{{{eq['n']:.4f}}}"
             st.latex(rf"i = \frac{{{eq['K']:.2f}\; T^{{{eq['m']:.4f}}}}}{{{den}}}\qquad "
-                     r"(i\ \mathrm{mm/h},\ T\ \mathrm{años},\ D\ \mathrm{min})")
+                     r"(i\ \text{en mm/h},\ T\ \text{en años},\ D\ \text{en minutos})")
             if eq.get("r2") is not None:
                 st.caption(f"Ecuación ajustada por regresión lineal múltiple sobre logaritmos a las intensidades de "
                            f"Dyck y Peschke (R² = {eq['r2']:.4f}). Válida entre 5 y 1440 minutos.")
@@ -1590,8 +1590,9 @@ def seccion_lluvia(cuenca):
                 n_pasos = len(sim["t_h"]) - 1
                 c1, c2 = st.columns([1, 5])
                 reproducir = c1.button("▶ Reproducir", key=f"sim_play_{cid}", type="primary")
-                k = c2.slider("Instante (h)", 0, n_pasos, n_pasos, key=f"sim_k_{cid}",
-                              format="paso %d", label_visibility="collapsed")
+                k = c2.select_slider("Instante de la simulación", list(range(n_pasos + 1)), value=n_pasos,
+                                     key=f"sim_k_{cid}", format_func=lambda i: f"{sim['t_h'][i]:.2f} h",
+                                     label_visibility="collapsed")
                 lugar = st.empty()
                 resumen = st.empty()
 
