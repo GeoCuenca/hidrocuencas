@@ -43,6 +43,14 @@
   #vel { padding: 5px; border-radius: 6px; border: 1px solid #b9cbc8; font-size: 14px; }
   #exag { width: 90px; accent-color: #0f3b3f; }
   #nota { font-size: 11.5px; color: #5d7876; padding: 0 14px 10px; background: #fff; }
+  #capas label { padding: 3px 2px; user-select: none; }
+  #capas input { width: 16px; height: 16px; accent-color: #33b4ff; cursor: pointer; }
+  #completa { background: #fff; color: #0f3b3f; border: 1px solid #0f3b3f; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; margin-left: auto; }
+  #app:fullscreen { width: 100vw; height: 100vh; display: flex; flex-direction: column; border-radius: 0; border: 0; }
+  #app:fullscreen #fila { flex: 1; min-height: 0; flex-wrap: nowrap; }
+  #app:fullscreen #escena { height: auto; flex: 1 1 auto; }
+  #app:fullscreen #panel { overflow-y: auto; }
+  #app:fullscreen #nota { display: none; }
 </style></head>
 <body>
 <div id="app">
@@ -84,6 +92,7 @@
     <input id="t" type="range" min="0" max="1000" value="0" aria-label="Instante de la simulación">
     <label>Velocidad <select id="vel"><option value="0.5">lenta</option><option value="1" selected>normal</option><option value="2">rápida</option><option value="4">muy rápida</option></select></label>
     <label>Relieve ×<span id="exag_v">1,8</span> <input id="exag" type="range" min="1" max="4" step="0.2" value="1.8" aria-label="Exageración vertical del relieve"></label>
+    <button id="completa" aria-label="Ver la simulación en pantalla completa">⛶ Pantalla completa</button>
   </div>
   <div id="nota">__NOTA__</div>
 </div>
@@ -369,7 +378,7 @@ function mirar(e, c) {
 function mult(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
 const caja = document.getElementById("escena");
 let punteros = new Map(), distPinza = 0;
-caja.addEventListener("pointerdown", e => { punteros.set(e.pointerId, [e.clientX, e.clientY]); caja.setPointerCapture(e.pointerId); auto = false; document.getElementById("c_giro").checked = false; });
+caja.addEventListener("pointerdown", e => { if (e.target.closest("#capas")) return; punteros.set(e.pointerId, [e.clientX, e.clientY]); caja.setPointerCapture(e.pointerId); auto = false; document.getElementById("c_giro").checked = false; });
 caja.addEventListener("pointermove", e => {
   if (!punteros.has(e.pointerId)) return;
   const [x0, y0] = punteros.get(e.pointerId); punteros.set(e.pointerId, [e.clientX, e.clientY]);
@@ -517,7 +526,8 @@ function actualizarPanel(i, pea) {
   ultimoPanel = tActual;
   document.getElementById("reloj").textContent = fmt(tActual, 1);
   const fi = i / IMAX;
-  document.getElementById("estado").textContent = i <= 0 ? (tActual > 0 ? (q > QMAX * 0.05 ? "Pasó la lluvia; el agua sigue llegando al cierre" : "Cielo despejado") : "Se acerca la tormenta")
+  document.getElementById("estado").textContent = PEMAX <= 0 ? (i > 0 ? "Llueve, pero el suelo absorbe toda el agua (no hay escorrentía con este CN)" : "Con este CN toda la lluvia se infiltra: no hay escorrentía")
+    : i <= 0 ? (tActual > 0 ? (q > QMAX * 0.05 ? "Pasó la lluvia; el agua sigue llegando al cierre" : "Cielo despejado") : "Se acerca la tormenta")
     : fi > 0.6 ? "Aguacero intenso" : fi > 0.25 ? "Lluvia moderada" : "Lluvia débil";
   document.getElementById("i_ahora").textContent = i > 0 ? `${fmt(i, 1)} mm/h` : "sin lluvia";
   document.getElementById("p_acum").textContent = `${fmt(acumulado(D.hiet, tActual), 1)} mm`;
@@ -537,6 +547,18 @@ document.getElementById("reiniciar").onclick = () => { tActual = 0; corriendo = 
 deslizador.oninput = e => { saltarA(TMAX * e.target.value / 1000); ultimoPanel = -1; };
 document.getElementById("c_giro").onchange = e => { auto = e.target.checked; };
 window.addEventListener("resize", () => { ultimoPanel = -1; });
+const appEl = document.getElementById("app"), btnCompleta = document.getElementById("completa");
+btnCompleta.onclick = () => {
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  const pedir = appEl.requestFullscreen || appEl.webkitRequestFullscreen;
+  if (pedir) Promise.resolve(pedir.call(appEl)).catch(() => { btnCompleta.textContent = "Su navegador no permitió la pantalla completa"; });
+};
+document.addEventListener("fullscreenchange", () => {
+  const dentro = !!document.fullscreenElement;
+  btnCompleta.textContent = dentro ? "✕ Salir de pantalla completa" : "⛶ Pantalla completa";
+  btnCompleta.setAttribute("aria-label", dentro ? "Salir de la pantalla completa" : "Ver la simulación en pantalla completa");
+  ultimoPanel = -1;
+});
 reconstruir();
 requestAnimationFrame(cuadro);
 </script>
