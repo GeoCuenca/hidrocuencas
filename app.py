@@ -228,7 +228,7 @@ TIPOS_LUGAR = {"river": "Río", "stream": "Quebrada o arroyo", "canal": "Canal",
 
 
 @st.cache_data(show_spinner=False, ttl=30 * 24 * 3600)
-def listado_dane_cache(version=1):
+def listado_dane_cache(version=2):
     """Cabeceras municipales y centros poblados de Colombia (DANE, DIVIPOLA / MGN 2025)."""
     return geocodificar.listado_dane()
 
@@ -245,7 +245,7 @@ def buscar_lugares(texto, solo_colombia):
         try:
             dane, fallas = listado_dane_cache()
             if fallas:
-                avisos_dane.append(f"El DANE no entregó {len(fallas)} departamento(s) (códigos {', '.join(fallas)}).")
+                avisos_dane.append(f"El DANE no entregó {len(fallas)} zona(s) del país; puede faltar algún poblado.")
         except Exception as e:
             avisos_dane.append(f"No se pudo cargar el listado del DANE ({e}); se busca solo en OpenStreetMap.")
     lugares, fuentes, avisos = geocodificar.buscar(texto, solo_colombia, dane)
