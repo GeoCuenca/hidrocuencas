@@ -351,7 +351,8 @@ def bloque_busqueda_nueva(texto):
 # ---------------------------------------------------------------
 def pantalla_inicio():
     estilo.encabezado("GeoCuenca", "Consulte la forma, el relieve y el clima de cuencas hidrográficas. "
-                      "Cada dato indica de dónde sale, para que usted lo pueda verificar.", clase="hc-portada")
+                      "Cada dato indica de dónde sale, para que usted lo pueda verificar.", clase="hc-portada",
+                      fuentes=["Copernicus DEM GLO-30", "NASA POWER e IMERG", "IDEAM", "IGAC", "DANE", "OpenStreetMap"])
 
     izq, _ = st.columns([3, 2])
     with izq:
@@ -1035,10 +1036,10 @@ def seccion_mapa(cuenca):
     if res:
         poligono = [[lon, lat] for lat, lon in res["contorno"]]
         capas.append(pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
-                               get_fill_color=[30, 136, 229, 60], get_line_color=[13, 71, 161],
+                               get_fill_color=[56, 211, 227, 40], get_line_color=[56, 211, 227],
                                line_width_min_pixels=2, stroked=True, filled=True))
         capas.append(pdk.Layer("PathLayer", data=[{"path": [[lon, lat] for lat, lon in res["cauce"]]}],
-                               get_path="path", get_color=[0, 90, 200], width_min_pixels=3))
+                               get_path="path", get_color=[155, 234, 242], width_min_pixels=3))
         lat_c, lon_c = res["cierre_ajustado"]
         lats = [p[0] for p in res["contorno"]]
         lons = [p[1] for p in res["contorno"]]
@@ -1059,17 +1060,17 @@ def seccion_mapa(cuenca):
         if urb and urb["zonas"]:
             capas.insert(0, pdk.Layer("PolygonLayer", data=[{"polygon": a, "nombre": z["nombre"]}
                                                             for z in urb["zonas"] for a in z["anillos"]],
-                                      get_polygon="polygon", get_fill_color=[245, 158, 11, 45],
-                                      get_line_color=[180, 83, 9], line_width_min_pixels=1.5, stroked=True,
+                                      get_polygon="polygon", get_fill_color=[242, 181, 68, 40],
+                                      get_line_color=[242, 181, 68], line_width_min_pixels=1.5, stroked=True,
                                       filled=True))
             etiquetas = []
             for z in urb["zonas"]:
                 cx, cy, _ = max((urbano.centroide(a) for a in z["anillos"]), key=lambda c: c[2])
                 etiquetas.append({"lon": cx, "lat": cy, "texto": z["nombre"]})
             capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="[lon, lat]", get_text="texto",
-                                   get_size=15, get_color=[120, 53, 15], get_text_anchor="'middle'",
+                                   get_size=15, get_color=[255, 226, 170], get_text_anchor="'middle'",
                                    get_alignment_baseline="'center'", font_weight=700,
-                                   outline_width=3, outline_color=[255, 255, 255], font_settings={"sdf": True}))
+                                   outline_width=3, outline_color=[6, 20, 27], font_settings={"sdf": True}))
     else:
         lat_c, lon_c = u["lat"], u["lon"]
         centro_lat, centro_lon, zoom = lat_c, lon_c, 11
@@ -1385,14 +1386,16 @@ def grafica_idf(eq, periodos, d_max=180, escala="Normal"):
         marcas = [d for d in (5, 10, 15, 30, 60, 120, 240, 480, 1440) if d <= d_max]
     datos = pd.DataFrame([{"Duración (min)": d, "Intensidad (mm/h)": hidrologia.intensidad(eq, T, d),
                            "Periodo de retorno": f"{T} años", "orden": T} for T in periodos for d in dur])
-    eje = dict(labelFontSize=12, titleFontSize=13, grid=True, gridColor="#dfe6e4")
+    eje = dict(labelFontSize=12, titleFontSize=13, grid=True, gridColor="#93B3BD", gridOpacity=0.18)
     tipo = "linear" if escala == "Normal" else "log"
     return alt.Chart(datos).mark_line(strokeWidth=2.6, interpolate="monotone").encode(
         x=alt.X("Duración (min):Q", scale=alt.Scale(type=tipo, domain=[0 if tipo == "linear" else 5, d_max], nice=False),
                 axis=alt.Axis(values=marcas, **eje) if marcas else alt.Axis(**eje)),
         y=alt.Y("Intensidad (mm/h):Q", scale=alt.Scale(type=tipo, zero=tipo == "linear"), axis=alt.Axis(**eje)),
         color=alt.Color("Periodo de retorno:N", sort=alt.SortField("orden"),
-                        scale=alt.Scale(scheme="viridis"), legend=alt.Legend(orient="right", title="T")),
+                        scale=alt.Scale(range=["#9BEAF2", "#38D3E3", "#3BA7E0", "#6E8BF0", "#A77CEB", "#E58FB1",
+                                               "#F2B544", "#FFD68A"]),
+                        legend=alt.Legend(orient="right", title="T")),
         tooltip=["Periodo de retorno", "Duración (min)", alt.Tooltip("Intensidad (mm/h):Q", format=".1f")],
     ).properties(height=430)
 
@@ -1408,7 +1411,7 @@ def grafica_simulacion(sim, k=None):
     caudal = pd.DataFrame({"Tiempo (h)": sim["t_h"], "Caudal (m³/s)": sim["q"]})
     t_max = sim["t_h"][-1]
     escala_x = alt.Scale(domain=[0, t_max], nice=False)
-    colores = alt.Scale(domain=["Lluvia total", "Lluvia efectiva (escorrentía)"], range=["#7fb3d5", "#1b4f72"])
+    colores = alt.Scale(domain=["Lluvia total", "Lluvia efectiva (escorrentía)"], range=["#4F7C8E", "#38D3E3"])
     if k is not None:
         t_k = sim["t_h"][k]
         lluvia["Ya cayó"] = lluvia["inicio"] < t_k - 1e-9
@@ -1416,7 +1419,7 @@ def grafica_simulacion(sim, k=None):
     else:
         lluvia["Ya cayó"] = True
         caudal_vista = caudal
-    arriba = alt.Chart(lluvia).mark_bar(stroke="white", strokeWidth=0.3).encode(
+    arriba = alt.Chart(lluvia).mark_bar(stroke="#06141B", strokeWidth=0.3).encode(
         x=alt.X("inicio:Q", scale=escala_x, title=None, axis=alt.Axis(labels=False, ticks=False)), x2="fin:Q",
         y=alt.Y("Lámina (mm):Q", stack=None, scale=alt.Scale(reverse=True), title="Lluvia (mm)"), y2=alt.datum(0),
         color=alt.Color("Tipo:N", scale=colores, legend=alt.Legend(orient="top", title=None)),
@@ -1424,16 +1427,16 @@ def grafica_simulacion(sim, k=None):
         tooltip=[alt.Tooltip("inicio:Q", title="Desde (h)", format=".2f"), alt.Tooltip("fin:Q", title="Hasta (h)", format=".2f"),
                  "Tipo", alt.Tooltip("Lámina (mm):Q", format=".2f")],
     )
-    fondo = alt.Chart(caudal).mark_line(color="#c9d3d1", strokeDash=[4, 3]).encode(
+    fondo = alt.Chart(caudal).mark_line(color="#4A6B76", strokeDash=[4, 3]).encode(
         x=alt.X("Tiempo (h):Q", scale=escala_x), y="Caudal (m³/s):Q")
-    linea = alt.Chart(caudal_vista).mark_area(line={"color": "#0f3b3f", "strokeWidth": 2.5}, color="#0f3b3f",
-                                              opacity=0.25).encode(
+    linea = alt.Chart(caudal_vista).mark_area(line={"color": "#38D3E3", "strokeWidth": 2.5}, color="#38D3E3",
+                                              opacity=0.18).encode(
         x=alt.X("Tiempo (h):Q", scale=escala_x, title="Tiempo desde el inicio de la lluvia (h)"),
         y=alt.Y("Caudal (m³/s):Q", title="Caudal (m³/s)"),
         tooltip=[alt.Tooltip("Tiempo (h):Q", format=".2f"), alt.Tooltip("Caudal (m³/s):Q", format=".2f")])
     abajo = fondo + linea
     if k is not None:
-        regla = alt.Chart(pd.DataFrame({"t": [sim["t_h"][k]]})).mark_rule(color="#d35400", strokeWidth=2).encode(x="t:Q")
+        regla = alt.Chart(pd.DataFrame({"t": [sim["t_h"][k]]})).mark_rule(color="#F2B544", strokeWidth=2).encode(x="t:Q")
         arriba, abajo = arriba + regla, abajo + regla
     return alt.vconcat(arriba.properties(height=170), abajo.properties(height=300), spacing=4).resolve_scale(x="shared")
 
@@ -1541,7 +1544,7 @@ def seccion_lluvia(cuenca):
                 st.markdown("**Máximo anual de lluvia diaria**")
                 dfm = pd.DataFrame(maximos)
                 dfm["Lluvia (mm)"] = valores
-                st.altair_chart(alt.Chart(dfm).mark_bar(color="#1d6e8c").encode(
+                st.altair_chart(alt.Chart(dfm).mark_bar(color="#38D3E3", cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
                     x=alt.X("anio:O", title="Año"), y=alt.Y("Lluvia (mm):Q"),
                     tooltip=[alt.Tooltip("anio:O", title="Año")] + (["fecha"] if "fecha" in dfm else [])
                             + [alt.Tooltip("Lluvia (mm):Q", format=".1f")]).properties(height=260),
