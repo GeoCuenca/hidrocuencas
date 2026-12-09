@@ -31,6 +31,7 @@ import escena3d
 import coberturas
 import urbano
 import variabilidad
+import geocodificar
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -38,7 +39,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad, geocodificar) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -226,42 +227,32 @@ TIPOS_LUGAR = {"river": "Río", "stream": "Quebrada o arroyo", "canal": "Canal",
                "administrative": "Municipio", "suburb": "Barrio"}
 
 
-@st.cache_data(show_spinner=False, ttl=86400)
+@st.cache_data(show_spinner=False, ttl=30 * 24 * 3600)
+def listado_dane_cache(version=1):
+    """Cabeceras municipales y centros poblados de Colombia (DANE, DIVIPOLA / MGN 2025)."""
+    return geocodificar.listado_dane()
+
+
 def buscar_lugares(texto, solo_colombia):
-    """Busca lugares y ríos con el servicio Nominatim de OpenStreetMap (datos ODbL)."""
-    import requests
-    params = {"q": texto, "format": "jsonv2", "addressdetails": 1, "limit": 10, "accept-language": "es",
-              "polygon_geojson": 1, "polygon_threshold": 0.0005}
+    """Lugares y ríos: DANE para los poblados de Colombia y OpenStreetMap (Nominatim o Photon) para los ríos.
+    Solo se guarda en la sesión una búsqueda en la que respondieron todas las fuentes."""
+    memoria = st.session_state.setdefault("memoria_busquedas", {})
+    clave = (geocodificar.normalizar(texto), solo_colombia)
+    if clave in memoria:
+        return memoria[clave]
+    dane, avisos_dane = None, []
     if solo_colombia:
-        params["countrycodes"] = "co"
-    r = requests.get("https://nominatim.openstreetmap.org/search", params=params, timeout=20, headers={
-        "User-Agent": "GeoCuenca/1.0 (proyecto académico, Universidad de Pamplona; robinsonmaceablanco08@gmail.com)"})
-    r.raise_for_status()
-    salida = []
-    for x in r.json():
-        cat, tipo = x.get("category"), x.get("type")
-        if cat not in ("place", "boundary", "waterway") or x.get("addresstype") in ("state", "country", "region"):
-            continue
-        lat, lon = float(x["lat"]), float(x["lon"])
-        if cat == "waterway":
-            # En OpenStreetMap los ríos se dibujan en el sentido del flujo: la desembocadura es el extremo final
-            # que no es el inicio de otro tramo
-            geo = x.get("geojson") or {}
-            tramos = ([geo["coordinates"]] if geo.get("type") == "LineString" else
-                      geo.get("coordinates", []) if geo.get("type") == "MultiLineString" else [])
-            inicios = {tuple(t[0]) for t in tramos if t}
-            finales = [tuple(t[-1]) for t in tramos if t and tuple(t[-1]) not in inicios]
-            if finales:
-                lon, lat = finales[0]
-        a = x.get("address", {})
-        salida.append({
-            "osm": f'{x.get("osm_type", "")[:1]}{x.get("osm_id")}', "nombre": x.get("name") or x["display_name"].split(",")[0],
-            "tipo": TIPOS_LUGAR.get(tipo, tipo), "es_rio": cat == "waterway", "lat": lat, "lon": lon,
-            "municipio": a.get("city") or a.get("town") or a.get("village") or a.get("municipality")
-                         or a.get("county") or x.get("name"),
-            "departamento": a.get("state") or a.get("region") or "—", "pais": a.get("country") or "—",
-            "descripcion": x["display_name"]})
-    return salida
+        try:
+            dane, fallas = listado_dane_cache()
+            if fallas:
+                avisos_dane.append(f"El DANE no entregó {len(fallas)} departamento(s) (códigos {', '.join(fallas)}).")
+        except Exception as e:
+            avisos_dane.append(f"No se pudo cargar el listado del DANE ({e}); se busca solo en OpenStreetMap.")
+    lugares, fuentes, avisos = geocodificar.buscar(texto, solo_colombia, dane)
+    resultado = (lugares, fuentes, avisos_dane + avisos)
+    if not resultado[2]:
+        memoria[clave] = resultado
+    return resultado
 
 
 def crear_cuenca_buscada(lugar):
@@ -274,8 +265,13 @@ def crear_cuenca_buscada(lugar):
                  tipo="calculado" if p.get("grupo") == "morfometria" else p.get("tipo"))
     radio = 300 if lugar["es_rio"] else 1000
     hoy = datetime.date.today().isoformat()
-    ubic = "la desembocadura del río según el sentido de dibujo de OpenStreetMap" if lugar["es_rio"] else \
-        f"el centro de «{lugar['nombre']}»"
+    origen = lugar.get("origen", "nominatim")
+    if origen == "dane":
+        ubic, servicio = f"el centro de la zona urbana de «{lugar['nombre']}»", "el DANE (DIVIPOLA / MGN 2025"
+    else:
+        ubic = ("el extremo aguas abajo del tramo de río según el sentido de dibujo de OpenStreetMap"
+                if lugar["es_rio"] else f"el centro de «{lugar['nombre']}»")
+        servicio = f"OpenStreetMap ({'Photon' if origen == 'photon' else 'Nominatim'}"
     return {
         "id": f'busq_{lugar["osm"]}', "busqueda": True,
         "nombre": f'Cuenca del {lugar["nombre"]}' if lugar["es_rio"] else f'Cuenca en {lugar["nombre"]}',
@@ -284,7 +280,7 @@ def crear_cuenca_buscada(lugar):
         "autoridad_ambiental": "por identificar", "ubicacion": {"lat": lugar["lat"], "lon": lugar["lon"]},
         "parametros": plantilla, "referencias": [], "radio_max_grados": 0.32,
         "punto_cierre": {"lat": lugar["lat"], "lon": lugar["lon"], "radio_snap_m": radio, "provisional": True,
-                         "fuente": f"Punto de cierre en {ubic}, según OpenStreetMap (Nominatim, consulta del {hoy}: "
+                         "fuente": f"Punto de cierre en {ubic}, según {servicio}, consulta del {hoy}: "
                                    f"{lugar['descripcion']}). Se ajusta a la celda con mayor acumulación de flujo "
                                    f"dentro de {radio} m. Verifique que corresponda a la cuenca que busca."},
     }
@@ -308,10 +304,11 @@ def abrir_cuenca_buscada(lugar):
 
 def bloque_busqueda_nueva(texto):
     st.subheader("Buscar una cuenca nueva")
-    st.caption("La página ubica el lugar o el río en OpenStreetMap, delimita la cuenca con el Copernicus DEM y "
-               "calcula los mismos parámetros que en Onzaga y Arboledas: morfometría, red de drenaje, curva "
-               "hipsométrica, clima satelital y mapa. Funciona mejor con municipios, veredas, pueblos o ríos pequeños "
-               "y medianos.")
+    st.caption("La página ubica el municipio o centro poblado en el listado oficial del DANE (DIVIPOLA 2025) y los "
+               "ríos y quebradas en OpenStreetMap; luego delimita la cuenca con el Copernicus DEM y calcula los mismos "
+               "parámetros que en Onzaga y Arboledas. Puede escribir solo el nombre, «nombre, departamento» "
+               "(por ejemplo «Pamplona, Norte de Santander») o «río …» / «quebrada …» para buscar corrientes. "
+               "No importan las tildes ni las mayúsculas.")
     c1, c2 = st.columns([1.3, 1])
     solo_co = c1.toggle("Buscar solo en Colombia", value=True, key="solo_co")
     if c2.button(f"🔎 Buscar «{texto}» en el mapa", type="primary", use_container_width=True, key="btn_buscar"):
@@ -319,11 +316,13 @@ def bloque_busqueda_nueva(texto):
     if st.session_state.get("busqueda_hecha") != (texto, solo_co):
         return
     try:
-        with st.spinner("Buscando en OpenStreetMap…"):
-            lugares = buscar_lugares(texto, solo_co)
+        with st.spinner("Buscando en el DANE y en OpenStreetMap… (la primera búsqueda descarga el listado del DANE)"):
+            lugares, fuentes, avisos = buscar_lugares(texto, solo_co)
     except Exception as e:
-        st.error(f"No se pudo consultar OpenStreetMap: {e}")
+        st.error(f"No se pudo hacer la búsqueda en este momento: {e}. Intente de nuevo en un minuto.")
         return
+    for aviso in avisos:
+        st.caption(f"⚠️ {aviso}")
     if not lugares:
         st.warning("No se encontraron municipios, poblados ni ríos con ese nombre. Pruebe con otro nombre, agregue el "
                    "departamento (por ejemplo, «Chitagá, Norte de Santander») o desactive «Buscar solo en Colombia».")
@@ -333,10 +332,14 @@ def bloque_busqueda_nueva(texto):
         for col, lug in zip(cols, lugares[i:i + 2]):
             with col:
                 with st.container(border=True, height=235):
-                    estilo.tarjeta("🌊" if lug["es_rio"] else "📍", lug["nombre"],
-                                   f'{lug["tipo"]} · {lug["municipio"]}, {lug["departamento"]} ({lug["pais"]})<br>'
+                    lugar_txt = (f'{lug["municipio"]}, {lug["departamento"]}' if lug["municipio"] != lug["nombre"]
+                                 else lug["departamento"])
+                    estilo.tarjeta("🌊" if lug["es_rio"] else ("🏙️" if lug["tipo"] == "Cabecera municipal" else "📍"),
+                                   lug["nombre"],
+                                   f'{lug["tipo"]} · {lugar_txt} ({lug["pais"]})<br>'
                                    + ("Cierre al final del tramo: " if lug["es_rio"] else "Centro: ")
-                                   + f'{lug["lat"]:.5f}, {lug["lon"]:.5f}')
+                                   + f'{lug["lat"]:.5f}, {lug["lon"]:.5f}'
+                                   + (" · DANE" if lug.get("origen") == "dane" else " · OpenStreetMap"))
                     st.button("Delimitar y ver la cuenca", key=f'busq_{lug["osm"]}', on_click=abrir_cuenca_buscada,
                               args=(lug,), type="primary", use_container_width=True)
     if any(l["es_rio"] for l in lugares):
@@ -344,7 +347,7 @@ def bloque_busqueda_nueva(texto):
                    "aguas abajo de ese tramo. Elija el tramo cercano al municipio que le interesa; cuanto más aguas "
                    "abajo, más grande la cuenca. Los 📍 municipios y poblados cierran la cuenca en el cauce principal "
                    "más cercano a su centro.")
-    st.caption("Resultados de © colaboradores de OpenStreetMap (licencia ODbL), servicio Nominatim.")
+    st.caption("Fuentes de esta búsqueda: " + "; ".join(geocodificar.FUENTES[f] for f in fuentes) + ".")
 
 
 # ---------------------------------------------------------------
