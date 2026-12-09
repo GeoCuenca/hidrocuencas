@@ -276,13 +276,15 @@ def libro_variabilidad(cuenca, punto, anual_df, mensual_df, normales, tendencias
                       round(tend["sen"] * 10, 4) if tend else "—",
                       ("< 0,0001" if tend["p"] < 0.0001 else round(tend["p"], 4)) if tend else "—",
                       ("Sí" if tend["significativa"] else "No") if tend else "—"])
-    _tabla(ws, fila, ["Variable", "Unidad", "Años", "Normal 1991–2020", "Desviación estándar", "CV (%)",
+    _tabla(ws, fila, ["Variable", "Unidad", "Años", "Normal (años de 1991–2020 con dato)", "Desviación estándar", "CV (%)",
                       "Tendencia de Sen (por década)", "p (Mann-Kendall)", "¿Significativa al 5 %?"], filas,
            [22, 13, 12, 17, 17, 10, 20, 15, 16], {4: "0.00", 5: "0.00", 6: "0.0", 7: "0.000", 8: "0.000"},
-           "Precipitación: total anual. Temperatura y radiación: promedio anual ponderado por los días de cada mes.")
+           "Precipitación: total anual de GPM IMERG (desde 1999). Temperatura y radiación: promedio anual de NASA POWER "
+           "ponderado por los días de cada mes.")
 
     ws = wb.create_sheet("Serie anual")
-    fila = _titulo(ws, "Serie anual y anomalías respecto a la normal 1991–2020", f"Consulta: {url_power}")
+    fila = _titulo(ws, "Serie anual y anomalías respecto a la normal (años de 1991–2020 con dato)",
+                   f"Temperatura y radiación: {url_power}")
     cols = [cfg["columna"] for cfg in v.VARIABLES.values()]
     filas = []
     for _, r in anual_df.iterrows():
@@ -301,11 +303,13 @@ def libro_variabilidad(cuenca, punto, anual_df, mensual_df, normales, tendencias
     _tabla(ws, fila, enc, filas, [8, 12, 18, 16, 16, 16, 20, 18], {c: "0.00" for c in range(3, 9)})
 
     ws = wb.create_sheet("Serie mensual")
-    fila = _titulo(ws, "Serie mensual (NASA POWER)", f"Consulta: {url_power}")
+    fila = _titulo(ws, "Serie mensual (precipitación GPM IMERG; temperatura y radiación NASA POWER)",
+                   f"Temperatura y radiación: {url_power}")
     filas = [[int(r["anio"]), int(r["mes"])] + [round(float(r[c]), 3) if not pd_isna(r[c]) else "—" for c in cols]
              for _, r in mensual_df.iterrows()]
     _tabla(ws, fila, ["Año", "Mes"] + cols, filas, [8, 6, 18, 16, 20], {3: "0.0", 4: "0.00", 5: "0.00"},
-           "Precipitación mensual = PRECTOTCORR (mm/día) × días del mes. Radiación = ALLSKY_SFC_SW_DWN / 3,6.")
+           "Precipitación mensual = suma de la lluvia diaria IMERG (promedio de las celdas de la cuenca). "
+           "Radiación = ALLSKY_SFC_SW_DWN / 3,6.")
 
     ws = wb.create_sheet("El Niño - La Niña")
     fila = _titulo(ws, "Anomalía media por fase de El Niño – Oscilación del Sur (ENSO)",
