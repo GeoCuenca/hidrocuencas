@@ -1054,8 +1054,8 @@ def seccion_mapa(cuenca):
             urb = None
         if urb and urb["manzanas"]:
             capas.append(pdk.Layer("PolygonLayer", data=[{"polygon": a} for a in urb["manzanas"]],
-                                   get_polygon="polygon", get_fill_color=[120, 112, 104, 150],
-                                   get_line_color=[90, 84, 78], line_width_min_pixels=0.5, stroked=True, filled=True))
+                                   get_polygon="polygon", get_fill_color=[238, 230, 214, 220],
+                                   get_line_color=[120, 108, 92], line_width_min_pixels=0.5, stroked=True, filled=True))
         if urb and urb["zonas"]:
             capas.insert(0, pdk.Layer("PolygonLayer", data=[{"polygon": a, "nombre": z["nombre"]}
                                                             for z in urb["zonas"] for a in z["anillos"]],
