@@ -5,7 +5,7 @@ Búsqueda de lugares y ríos para delimitar cuencas nuevas, con varias fuentes p
 
 1. Colombia, municipios y centros poblados: DANE — DIVIPOLA / Marco Geoestadístico Nacional 2025 (capas «Centros
    Poblados» y «Municipio» del servicio Serv_DIVIPOLA_MGN_2025). El listado completo (≈8.400 cabeceras y centros
-   poblados) se descarga una vez por departamento y la búsqueda se hace en la página: no distingue tildes ni
+   poblados) se descarga una vez por cajas de 3° (consulta por envolvente) y la búsqueda se hace en la página: no distingue tildes ni
    mayúsculas y tolera errores de escritura. El centro de cada poblado es el centroide de su zona urbana.
 2. Ríos, quebradas y lugares fuera de Colombia: OpenStreetMap por el servicio Nominatim; si no responde (límite de
    uso o bloqueo), por Photon (komoot), que usa los mismos datos de OpenStreetMap. Para un tramo de río, el punto de
@@ -21,6 +21,8 @@ import unicodedata
 import requests
 
 URL_DIVIPOLA = "https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/FeatureServer"
+# Mismas capas (305 zonas urbanas / centros poblados, 317 municipios) en el servicio del MGN; se usa si el primero falla
+URL_MGN = "https://geoportal.dane.gov.co/mparcgis/rest/services/MGN2025/Serv_CapasMGN_2025/FeatureServer"
 URL_NOMINATIM = "https://nominatim.openstreetmap.org/search"
 URL_PHOTON = "https://photon.komoot.io/api/"
 URL_OSM_API = "https://api.openstreetmap.org/api/0.6"
@@ -81,46 +83,85 @@ def _centroide(geom):
     return (mejor[2], mejor[1]) if mejor else None
 
 
-def _departamento(cod):
-    """Municipios (nombres) y centros poblados (con su centroide) de un departamento. El servidor del DANE rechaza
-    las consultas con LIKE o «1=1», por eso se consulta por igualdad del código del departamento."""
-    base = {"where": f"DPTO_CCDGO = '{cod}'", "f": "json"}
-    r = requests.get(f"{URL_DIVIPOLA}/317/query", params=dict(base, outFields="MPIO_CDPMP,MPIO_CNMBRE,DPTO_CNMBRE",
-                                                                returnGeometry="false"), timeout=60, headers=AGENTE)
-    r.raise_for_status()
-    mpios = {f["attributes"]["MPIO_CDPMP"]: (f["attributes"]["MPIO_CNMBRE"], f["attributes"]["DPTO_CNMBRE"])
-             for f in r.json().get("features", [])}
-    r = requests.get(f"{URL_DIVIPOLA}/305/query", params=dict(
-        base, outFields="ZU_CNMBRE,CLAS_CCDGO,MPIO_CDPMP,ZU_CDIVI", returnGeometry="true", outSR=4326,
-        maxAllowableOffset=0.002, geometryPrecision=4, f="geojson"), timeout=90, headers=AGENTE)
-    r.raise_for_status()
-    salida = []
-    for f in r.json().get("features", []):
-        p, c = f.get("properties") or {}, _centroide(f.get("geometry"))
-        if not c:
-            continue
-        mpio, dpto = mpios.get(p.get("MPIO_CDPMP"), ("—", "—"))
-        salida.append({"nombre": titulo(p.get("ZU_CNMBRE")), "clase": str(p.get("CLAS_CCDGO")),
-                       "codigo": str(p.get("ZU_CDIVI")), "municipio": titulo(mpio), "departamento": titulo(dpto),
-                       "lat": round(c[0], 5), "lon": round(c[1], 5)})
-    return salida
+def _consulta_caja(capa, caja, campos, geometria):
+    """Consulta por envolvente, sin cláusula «where» (el servidor del DANE la rechaza desde algunos servidores).
+    El servicio entrega máximo 2000 registros por consulta y no pagina: si se llega al máximo, la caja se divide."""
+    o, s, e, n = caja
+    params = {"geometry": f"{o},{s},{e},{n}", "geometryType": "esriGeometryEnvelope", "inSR": 4326,
+              "spatialRel": "esriSpatialRelIntersects", "outFields": campos, "returnGeometry": str(geometria).lower(),
+              "outSR": 4326, "f": "geojson"}
+    if geometria:
+        params.update(maxAllowableOffset=0.002, geometryPrecision=4)
+    for intento, base in enumerate((URL_DIVIPOLA, URL_MGN, URL_DIVIPOLA, URL_MGN)):
+        try:
+            r = requests.get(f"{base}/{capa}/query", params=params, timeout=90, headers=AGENTE)
+            datos = _json(r)
+            break
+        except Exception:
+            if intento == 3:
+                raise
+            time.sleep(1.5 * (intento + 1))
+    if "error" in datos:
+        raise RuntimeError(datos["error"].get("message", "error del servicio del DANE"))
+    feats = datos.get("features", [])
+    if len(feats) >= 2000 and (e - o) > 0.25:
+        xm, ym = (o + e) / 2, (s + n) / 2
+        feats = []
+        for c in ((o, s, xm, ym), (xm, s, e, ym), (o, ym, xm, n), (xm, ym, e, n)):
+            feats += _consulta_caja(capa, c, campos, geometria)
+    return feats
+
+
+def _cajas_colombia(paso=3.0):
+    o, s, e, n = CAJA_COLOMBIA
+    cajas, y = [], s
+    while y < n:
+        x = o
+        while x < e:
+            cajas.append((round(x, 3), round(y, 3), round(min(x + paso, e), 3), round(min(y + paso, n), 3)))
+            x += paso
+        y += paso
+    return cajas
 
 
 def listado_dane():
-    """Todas las cabeceras municipales y centros poblados de Colombia (consulta en paralelo por departamento)."""
-    lugares, fallas = [], []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
-        futuros = {ex.submit(_departamento, d): d for d in DEPARTAMENTOS}
+    """Todas las cabeceras municipales y centros poblados de Colombia, por cajas de 3° (4 consultas a la vez)."""
+    mpios, poblados, fallas = {}, {}, []
+
+    def tarea(caja):
+        m = _consulta_caja(317, caja, "MPIO_CDPMP,MPIO_CNMBRE,DPTO_CNMBRE", False)
+        p = _consulta_caja(305, caja, "ZU_CNMBRE,CLAS_CCDGO,MPIO_CDPMP,ZU_CDIVI", True)
+        return m, p
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        futuros = {ex.submit(tarea, c): c for c in _cajas_colombia()}
         for fu in concurrent.futures.as_completed(futuros):
             try:
-                lugares += fu.result()
-            except Exception:
-                fallas.append(futuros[fu])
+                m, p = fu.result()
+            except Exception as e:
+                fallas.append(str(e)[:120])
+                continue
+            for f in m:
+                a = f.get("properties") or {}
+                mpios[a.get("MPIO_CDPMP")] = (a.get("MPIO_CNMBRE"), a.get("DPTO_CNMBRE"))
+            for f in p:
+                a = f.get("properties") or {}
+                if a.get("ZU_CDIVI") not in poblados:
+                    poblados[a.get("ZU_CDIVI")] = (a, f.get("geometry"))
+    lugares = []
+    for cod, (a, geom) in poblados.items():
+        c = _centroide(geom)
+        if not c:
+            continue
+        mpio, dpto = mpios.get(a.get("MPIO_CDPMP"), ("—", "—"))
+        lugares.append({"nombre": titulo(a.get("ZU_CNMBRE")), "clase": str(a.get("CLAS_CCDGO")), "codigo": str(cod),
+                        "municipio": titulo(mpio), "departamento": titulo(dpto),
+                        "lat": round(c[0], 5), "lon": round(c[1], 5)})
     if not lugares:
-        raise RuntimeError("el servicio DIVIPOLA del DANE no respondió")
+        raise RuntimeError("el servicio DIVIPOLA del DANE no respondió" + (f" ({fallas[0]})" if fallas else ""))
     for l in lugares:
         l["_n"], l["_m"], l["_d"] = normalizar(l["nombre"]), normalizar(l["municipio"]), normalizar(l["departamento"])
-    return lugares, sorted(fallas)
+    return lugares, fallas
 
 
 def buscar_dane(texto, lugares, limite=8):
