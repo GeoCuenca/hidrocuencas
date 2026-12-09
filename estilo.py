@@ -149,13 +149,16 @@ CSS = """
   border-color: var(--hc-borde-vivo) !important; transform: translateY(-2px);
   box-shadow: 0 0 0 1px rgba(56, 211, 227, 0.12), 0 18px 44px -22px rgba(56, 211, 227, 0.55);
 }
+[data-testid="stVerticalBlock"]:has(> [data-testid="stElementContainer"] .hc-tarjeta) > :last-child { margin-top: auto; }
+.hc-hero [data-testid="stHeaderActionElements"], .hc-tarjeta [data-testid="stHeaderActionElements"],
+.hc-seccion [data-testid="stHeaderActionElements"] { display: none; }
 .hc-icono {
-  width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  font-size: 1.45rem; margin-bottom: 0.8rem;
+  width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 1.35rem; margin-bottom: 0.65rem;
   background: radial-gradient(circle at 35% 30%, rgba(56, 211, 227, 0.22), rgba(56, 211, 227, 0.04) 70%);
   box-shadow: inset 0 0 0 1px rgba(56, 211, 227, 0.45);
 }
-.hc-tarjeta h3 { font-size: 1.12rem; line-height: 1.25; margin: 0 0 0.4rem; padding: 0; color: #FFFFFF; }
+.hc-tarjeta h3 { font-size: 1.06rem; line-height: 1.25; margin: 0 0 0.4rem; padding: 0; color: #FFFFFF; }
 .hc-tarjeta p { color: var(--hc-neblina); margin: 0; line-height: 1.5; font-size: 0.95rem; min-height: 2.9em; }
 
 /* ---------- paneles de datos ---------- */
@@ -185,6 +188,7 @@ CSS = """
   box-shadow: 0 6px 20px -10px rgba(56, 211, 227, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.35);
   transition: filter .2s ease, box-shadow .2s ease;
 }
+[data-testid="stBaseButton-primary"] p { font-weight: 700; }
 [data-testid="stBaseButton-primary"]:hover { filter: brightness(1.08);
   box-shadow: 0 8px 26px -8px rgba(56, 211, 227, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.4); }
 [data-testid="stBaseButton-secondary"] {
@@ -194,7 +198,7 @@ CSS = """
 [data-testid="stBaseButton-secondary"]:hover { border-color: var(--hc-borde-vivo); color: #FFFFFF; }
 [data-testid="stBaseButton-tertiary"] {
   color: var(--hc-glaciar) !important; font-weight: 600; font-size: 0.93rem; white-space: nowrap;
-  background: rgba(12, 34, 48, 0.7); border: 1px solid var(--hc-borde); border-radius: 999px; padding: 0.42rem 1.1rem;
+  background: rgba(12, 34, 48, 0.7); border: 1px solid var(--hc-borde); border-radius: 999px; padding: 0.4rem 0.95rem;
   backdrop-filter: blur(10px);
 }
 [data-testid="stBaseButton-tertiary"]:hover { border-color: var(--hc-borde-vivo); color: #FFFFFF !important; }
