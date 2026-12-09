@@ -1062,12 +1062,15 @@ def grafica_variabilidad(serie, var, norm, tend, fases):
     d["x0"], d["x1"] = d["anio"] - 0.45, d["anio"] + 0.45
     x_esc = alt.Scale(domain=[float(d["anio"].min()) - 0.6, float(d["anio"].max()) + 0.6], nice=False)
     eje_x = alt.Axis(format="d", labelAngle=0, tickMinStep=5, grid=False)
-    franja = alt.Chart(d).mark_rect().encode(
-        x=alt.X("x0:Q", scale=x_esc, axis=None), x2="x1:Q",
+    alto_y = float(d["anomalia"].max()) if d["anomalia"].max() > 0 else 0.0
+    bajo_y = float(d["anomalia"].min()) if d["anomalia"].min() < 0 else 0.0
+    rango = (alto_y - bajo_y) or 1.0
+    y_esc = alt.Scale(domain=[bajo_y - 0.06 * rango, alto_y + 0.2 * rango], nice=False)
+    franja = alt.Chart(d).mark_rect(opacity=0.95).encode(
+        x=alt.X("x0:Q", scale=x_esc, axis=None), x2="x1:Q", y=alt.value(2), y2=alt.value(14),
         color=alt.Color("fase:N", scale=alt.Scale(domain=list(COLORES_ENSO), range=list(COLORES_ENSO.values())),
                         legend=alt.Legend(title="Fase ENSO del año", orient="top", direction="horizontal")),
-        tooltip=[alt.Tooltip("anio:Q", title="Año", format="d"), alt.Tooltip("fase:N", title="Fase ENSO")]
-    ).properties(height=18)
+        tooltip=[alt.Tooltip("anio:Q", title="Año", format="d"), alt.Tooltip("fase:N", title="Fase ENSO")])
     tips = [alt.Tooltip("anio:Q", title="Año", format="d"),
             alt.Tooltip(f"{col}:Q", title=f"Valor ({u})", format=".2f" if cfg["decimales"] else ".0f"),
             alt.Tooltip("anomalia:Q", title=f"Anomalía ({u})", format="+.2f" if cfg["decimales"] else "+.0f"),
@@ -1076,7 +1079,7 @@ def grafica_variabilidad(serie, var, norm, tend, fases):
         tips.insert(3, alt.Tooltip("pct:Q", title="% de la normal", format=".0f"))
     barras = alt.Chart(d).mark_bar(cornerRadius=2).encode(
         x=alt.X("x0:Q", scale=x_esc, axis=eje_x, title=None), x2="x1:Q",
-        y=alt.Y("anomalia:Q", title=f"Anomalía ({u})"), y2=alt.datum(0),
+        y=alt.Y("anomalia:Q", title=f"Anomalía ({u})", scale=y_esc), y2=alt.datum(0),
         color=alt.Color("signo:N", scale=alt.Scale(domain=["Por encima de la normal", "Por debajo de la normal"],
                                                    range=COLORES_VAR[var]),
                         legend=alt.Legend(title=None, orient="bottom", direction="horizontal")),
@@ -1091,8 +1094,7 @@ def grafica_variabilidad(serie, var, norm, tend, fases):
         capas.append(alt.Chart(rt).mark_line(color="#F2B544" if var != "radiacion" else "#E4F2F5",
                                              strokeDash=[7, 4], strokeWidth=2).encode(
             x=alt.X("anio:Q", scale=x_esc), y="y:Q"))
-    principal = alt.layer(*capas).properties(height=290)
-    return alt.vconcat(franja, principal, spacing=6).resolve_scale(color="independent", x="shared")
+    return alt.layer(franja, *capas).properties(height=320).resolve_scale(color="independent")
 
 
 def mapa_calor_variabilidad(mensual, var):
