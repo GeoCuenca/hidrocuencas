@@ -4,16 +4,20 @@ variabilidad.py
 Variabilidad climática interanual de una cuenca: precipitación, temperatura y radiación solar año por año.
 
 Datos
-  - NASA POWER, API mensual y anual (temporal/monthly/point), parámetros PRECTOTCORR (mm/día), T2M (°C) y
-    ALLSKY_SFC_SW_DWN (MJ/m²/día). Fuentes de POWER: MERRA-2 (precipitación y temperatura, desde 1981) y CERES/SRB
-    (radiación, desde 1984). Se usan solo años completos (12 meses con dato).
+  - Precipitación: NASA GPM IMERG diario (0,1°, calibrado con pluviómetros), servido por la API diaria de NASA POWER
+    (IMERG_PRECTOT), promediado sobre las celdas de la cuenca y sumado por mes. No se usa la precipitación de MERRA-2
+    (PRECTOTCORR) porque en los Andes colombianos da años implausibles (p. ej. 1,0 mm/día en 2021 en Onzaga).
+  - Temperatura y radiación: NASA POWER, API mensual y anual (temporal/monthly/point), T2M (°C, MERRA-2, desde 1981) y
+    ALLSKY_SFC_SW_DWN (MJ/m²/día, CERES/SRB, desde 1984). Se usan solo años completos (12 meses con dato).
   - NOAA Climate Prediction Center, Índice Oceánico de El Niño (ONI), anomalía de la temperatura del mar en la región
     Niño 3.4 en trimestres móviles.
 
 Métodos
-  - Precipitación mensual = mm/día × días del mes (calendario real); anual = suma de los 12 meses.
+  - Precipitación mensual = suma de la lluvia diaria IMERG del mes (si faltan 1 o 2 días, la suma se escala por días
+    del mes / días con dato; con más faltantes el mes no cuenta); anual = suma de los 12 meses.
   - Temperatura y radiación anuales = promedio de los 12 meses ponderado por los días de cada mes.
-  - Normal climatológica 1991–2020 (periodo de referencia de la OMM, 2017). Anomalía = valor − normal.
+  - Normal climatológica 1991–2020 (periodo de referencia de la OMM, 2017), con los años de ese periodo que tienen
+    dato (para IMERG, desde 1999). Anomalía = valor − normal.
   - Tendencia: pendiente de Sen (1968) y prueba de Mann-Kendall (Mann, 1945; Kendall, 1975) con la varianza
     corregida por empates; nivel de significancia del 5 % (bilateral).
   - Episodios de El Niño y La Niña según la NOAA CPC: ONI ≥ +0,5 °C (o ≤ −0,5 °C) en al menos 5 trimestres móviles
@@ -38,8 +42,10 @@ VARIABLES = {
                   "decimales": 2},
 }
 FUENTES = {
-    "power": ("NASA Langley Research Center, POWER Project — API mensual y anual (MERRA-2 para precipitación y "
-              "temperatura; CERES/SRB para radiación)", "https://power.larc.nasa.gov/docs/services/api/temporal/monthly/"),
+    "power": ("NASA Langley Research Center, POWER Project — API mensual y anual (MERRA-2 para temperatura; CERES/SRB "
+              "para radiación)", "https://power.larc.nasa.gov/docs/services/api/temporal/monthly/"),
+    "imerg": ("NASA GPM IMERG, precipitación diaria a 0,1° (API diaria de NASA POWER, IMERG_PRECTOT)",
+              "https://gpm.nasa.gov/data/imerg"),
     "oni": ("NOAA Climate Prediction Center — Oceanic Niño Index (ONI), ERSST.v5, normales que se actualizan cada 5 años",
             "https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/ensostuff/ONI_v5.php"),
 }
@@ -52,6 +58,8 @@ REFERENCIAS = [
     "NOAA CPC. Cold & Warm Episodes by Season (ONI). "
     "https://origin.cpc.ncep.noaa.gov/products/analysis_monitoring/ensostuff/ONI_v5.php",
     "NASA POWER. Monthly & Annual API. https://power.larc.nasa.gov/docs/services/api/temporal/monthly/",
+    "Huffman, G. J. et al. (2019). GPM IMERG Final Precipitation L3 1 day 0.1 degree x 0.1 degree V06/V07. "
+    "NASA GES DISC. https://gpm.nasa.gov/data/imerg",
 ]
 _TRIMESTRES = ["DJF", "JFM", "FMA", "MAM", "AMJ", "MJJ", "JJA", "JAS", "ASO", "SON", "OND", "NDJ"]
 
@@ -94,6 +102,33 @@ def mensual_power(lat, lon, inicio=1981, fin=None):
                       "Temperatura (°C)": t,
                       "Radiación (kWh/m²/día)": None if rad is None else rad * f_rad})
     return pd.DataFrame(filas), url
+
+
+def precipitacion_mensual(diaria):
+    """Totales mensuales (DataFrame: anio, mes, Precipitación (mm)) a partir de {'AAAAMMDD': mm}.
+    Un mes cuenta si le faltan como máximo 2 días; en ese caso el total se escala por días del mes / días con dato."""
+    grupos = {}
+    for d, v in diaria.items():
+        grupos.setdefault((int(d[:4]), int(d[4:6])), []).append(v)
+    filas = []
+    for (a, m), vals in sorted(grupos.items()):
+        dias = calendar.monthrange(a, m)[1]
+        if len(vals) >= dias - 2:
+            filas.append({"anio": a, "mes": m, "Precipitación (mm)": float(sum(vals)) * dias / len(vals)})
+    return pd.DataFrame(filas, columns=["anio", "mes", "Precipitación (mm)"])
+
+
+def unir_precipitacion(mensual, precip):
+    """Reemplaza la precipitación de POWER-MERRA-2 por la de IMERG (vacía en los meses sin IMERG)."""
+    base = mensual.drop(columns=["Precipitación (mm)"]).merge(precip, on=["anio", "mes"], how="outer")
+    base["dias"] = [calendar.monthrange(int(a), int(m))[1] for a, m in zip(base["anio"], base["mes"])]
+    return base.sort_values(["anio", "mes"]).reset_index(drop=True)
+
+
+def anios_normal(serie_anual, columna, periodo=NORMAL):
+    s = serie_anual[(serie_anual["anio"] >= periodo[0]) & (serie_anual["anio"] <= periodo[1])
+                    & serie_anual[columna].notna()]["anio"]
+    return (int(s.min()), int(s.max())) if len(s) else None
 
 
 def anual(df):
