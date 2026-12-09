@@ -1586,7 +1586,7 @@ def seccion_lluvia(cuenca):
                     nombres = " y ".join(f[0].split(" — ")[0].split(",")[0] for f in auto["fuentes"])
                     origen_cn = f"Automático ({nombres}) con valores del TR-55"
                     st.success(f"CN de la cuenca (humedad media, condición II) = **{cn2:.1f}**, calculado con {nombres}. "
-                               f"Grupo hidrológico de suelo predominante: **{auto['predominante']}**.")
+                               f"Grupo hidrológico de suelo con más área: **{max(auto['grupos'], key=lambda x: x[1])[0]}**.")
                     for aviso in auto["avisos"]:
                         st.warning(aviso)
                     with st.expander("Ver de dónde sale el CN (coberturas, suelos y fuentes)"):
