@@ -27,6 +27,7 @@ import delineacion
 import estilo
 import hidrologia
 import escena3d
+import coberturas
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -34,7 +35,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -1291,6 +1292,13 @@ def lluvia_imerg_cache(celdas, fin):
     return hidrologia.maximos_anuales(diaria), urls, len(diaria)
 
 
+@st.cache_data(show_spinner=False, max_entries=20, ttl=30 * 24 * 3600)
+def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colombia):
+    """CN compuesto de la cuenca con coberturas y suelos oficiales (ver coberturas.py)."""
+    res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
+    return coberturas.cn_cuenca(res["_red"], en_colombia)
+
+
 @st.cache_data(show_spinner=False, max_entries=12)
 def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km):
     """Red de drenaje en piezas y datos del relieve para la escena 3D (vuelve a leer la misma ventana del DEM)."""
@@ -1554,13 +1562,58 @@ def seccion_lluvia(cuenca):
                                           "si no, déjelo en 0 (se simula solo la escorrentía directa).")
 
             st.markdown("##### Número de curva (CN)")
-            st.caption("El CN depende de la cobertura del suelo y del tipo de suelo de la cuenca, que esta página no "
-                       "conoce: elíjalos usted, por ejemplo con el mapa de coberturas Corine Land Cover del IDEAM y el "
-                       "estudio de suelos del IGAC del departamento. Valores de USDA-NRCS (1986), TR-55.")
-            modo_cn = st.radio("¿Cómo quiere definir el CN?", ["Por coberturas de la cuenca", "Escribir el CN"],
+            en_colombia = "colombia" in str(cuenca.get("pais", "")).lower()
+            st.caption("El CN depende de la cobertura de la tierra y del tipo de suelo. La opción automática los toma "
+                       + ("del IDEAM (coberturas Corine Land Cover 2024) y del IGAC (grupos texturales del suelo)"
+                          if en_colombia else "de ESA WorldCover (coberturas) y de ISRIC SoilGrids (textura del suelo)")
+                       + " y aplica los valores del TR-55 (USDA-NRCS, 1986). También puede definirlo usted.")
+            modo_cn = st.radio("¿Cómo quiere definir el CN?",
+                               ["Automático (fuentes oficiales)", "Por coberturas de la cuenca", "Escribir el CN"],
                                horizontal=True, key=f"sim_mcn_{cid}")
             cn2 = None
-            if modo_cn == "Por coberturas de la cuenca":
+            origen_cn = modo_cn
+            if modo_cn.startswith("Automático"):
+                try:
+                    with st.spinner("Consultando coberturas y suelos dentro de la cuenca…"):
+                        auto = cn_auto_cache(round(punto_de_cierre(cuenca)[0], 6), round(punto_de_cierre(cuenca)[1], 6),
+                                             radio_snap(cuenca), area_objetivo(cuenca), radio_maximo(cuenca), en_colombia)
+                except Exception as e:
+                    auto = None
+                    st.error(f"No se pudo calcular el CN automático en este momento: {e}. Use otra opción.")
+                if auto:
+                    cn2 = auto["cn"]
+                    nombres = " y ".join(f[0].split(" — ")[0].split(",")[0] for f in auto["fuentes"])
+                    origen_cn = f"Automático ({nombres}) con valores del TR-55"
+                    st.success(f"CN de la cuenca (humedad media, condición II) = **{cn2:.1f}**, calculado con {nombres}. "
+                               f"Grupo hidrológico de suelo predominante: **{auto['predominante']}**.")
+                    for aviso in auto["avisos"]:
+                        st.warning(aviso)
+                    with st.expander("Ver de dónde sale el CN (coberturas, suelos y fuentes)"):
+                        st.markdown("**Coberturas de la tierra dentro de la cuenca**")
+                        st.dataframe(pd.DataFrame([{"Cobertura (fuente)": str(a), "Área (%)": round(b, 1),
+                                                    "Cobertura equivalente del TR-55": c,
+                                                    "CN medio": round(d, 1) if d is not None else None}
+                                                   for a, b, c, d in auto["coberturas"] if b >= 0.05]),
+                                     hide_index=True, use_container_width=True)
+                        st.markdown("**Suelos dentro de la cuenca**")
+                        st.dataframe(pd.DataFrame([{"Suelo (fuente)": str(a), "Área (%)": round(b, 1),
+                                                    "Grupo hidrológico": g} for a, b, g in auto["suelos"] if b >= 0.05]),
+                                     hide_index=True, use_container_width=True)
+                        st.caption("Reparto de grupos hidrológicos (áreas con textura conocida): " + " · ".join(
+                            f"{g}: {p:.1f} %" for g, p in auto["grupos"]))
+                        st.markdown(
+                            "**Cómo se calcula.** Cada cobertura se lleva a su equivalente en la tabla del TR-55 "
+                            "(equivalencia propuesta por GeoCuenca; agua, humedales, roca y nieve se toman como "
+                            "superficie impermeable, CN 98). Cada textura se lleva a su grupo hidrológico según el "
+                            "TR-55, apéndice A: A = arenosa, arenosa franca y franco arenosa; B = franca y franco "
+                            "limosa; C = franco arcillo arenosa; D = arcillosas y franco arcillosas. Donde no hay "
+                            "textura (zonas urbanas, agua) se usa el grupo predominante. El CN de la cuenca es el "
+                            "promedio de los CN ponderado por área (CN compuesto). Si conoce mejor las coberturas o los "
+                            "suelos, use la opción «Por coberturas de la cuenca».")
+                        st.markdown("**Fuentes**\n" + "\n".join(f"- {n}: {u}" for n, u in auto["fuentes"]) +
+                                    "\n- USDA-NRCS (1986). Urban Hydrology for Small Watersheds, TR-55, tablas 2-2a, "
+                                    "2-2b, 2-2c y apéndice A.")
+            elif modo_cn == "Por coberturas de la cuenca":
                 c1, c2 = st.columns([2.2, 1])
                 with c1:
                     base = st.session_state.get(f"sim_cob_base_{cid}",
@@ -1650,7 +1703,8 @@ def seccion_lluvia(cuenca):
                     ("Periodo de retorno", T, "años"), ("Duración de la tormenta", dur_min / 60, "h"),
                     ("Intervalo de cálculo Δt", dt, "min"), ("Área de la cuenca", round(area, 2), "km²"),
                     ("Tiempo de concentración", round(tc, 3), "h"), ("Método de Tc", metodo_tc, ""),
-                    ("CN (condición II)", round(cn2, 1), "—"), ("Humedad antecedente", amc, ""),
+                    ("CN (condición II)", round(cn2, 1), "—"), ("Origen del CN", origen_cn, ""),
+                    ("Humedad antecedente", amc, ""),
                     ("CN usado", round(cn_, 1), "—"), ("Caudal base", qb, "m³/s"),
                     ("Lluvia total", round(sim["p_total"], 2), "mm"), ("Lluvia efectiva", round(sim["pe_total"], 2), "mm"),
                     ("Coeficiente de escorrentía", round(sim["coef_escorrentia"], 3), "—"),
