@@ -5,7 +5,7 @@ Zonas urbanas (cabeceras municipales y centros poblados) y su plano de manzanas,
 
 Fuentes (en este orden):
   1. En Colombia: DANE, Marco Geoestadístico Nacional (MGN) 2025, capas «Zona Urbana» (305) y «Manzana» (215) del
-     servicio Serv_CapasMGN_2025. La zona urbana trae el nombre oficial y la clase (cabecera municipal o centro
+     servicio Serv_CapasMGN_2025 (FeatureServer: el MapServer no entrega la geometría de las manzanas). La zona urbana trae el nombre oficial y la clase (cabecera municipal o centro
      poblado); las manzanas son el plano urbano (los espacios entre manzanas son las calles).
   2. Si el DANE no responde: IDEAM, coberturas de la tierra Corine Land Cover 2024 1:100.000, clases 1.1 (zonas
      urbanizadas) y 1.2 (zonas industriales o comerciales y redes de comunicación). Solo da la mancha urbana.
@@ -21,7 +21,7 @@ import requests
 
 from coberturas import URL_IDEAM, URL_WORLDCOVER, _anillos, _tile_worldcover, rasterizar
 
-URL_MGN = "https://geoportal.dane.gov.co/mparcgis/rest/services/MGN2025/Serv_CapasMGN_2025/MapServer"
+URL_MGN = "https://geoportal.dane.gov.co/mparcgis/rest/services/MGN2025/Serv_CapasMGN_2025/FeatureServer"
 CAPA_ZONA, CAPA_MANZANA = 305, 215
 MAX_MANZANAS = 9000
 
@@ -53,7 +53,7 @@ def _consulta_mgn(capa, caja, campos, simplificar=None):
 
 
 def zonas_dane(caja):
-    feats = _consulta_mgn(CAPA_ZONA, caja, "ZU_CNMBRE,CLAS_CCDGO,ZU_NANO,MPIO_CDPMP")
+    feats = _consulta_mgn(CAPA_ZONA, caja, "ZU_CNMBRE,CLAS_CCDGO,ZU_NANO,MPIO_CDPMP", simplificar=0.00003)
     zonas = []
     for f in feats:
         p, anillos = f.get("properties") or {}, _exteriores(f.get("geometry"))
