@@ -1334,7 +1334,7 @@ def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colom
 
 @st.cache_data(show_spinner=False, max_entries=12)
 def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km, en_colombia=True,
-                 version=2):
+                 version=3):
     """Red de drenaje en piezas, datos del relieve y zona urbana para la escena 3D (vuelve a leer la misma ventana
     del DEM). «version» se cambia cuando cambian los datos de la escena."""
     res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
@@ -1349,7 +1349,7 @@ def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km
 
 
 @st.cache_data(show_spinner=False, max_entries=20, ttl=30 * 24 * 3600)
-def urbano_mapa_cache(caja, en_colombia):
+def urbano_mapa_cache(caja, en_colombia, version=2):
     """Zonas urbanas y manzanas (en longitud y latitud) para el mapa de ubicación."""
     o, s, e, n = caja
     lon = np.linspace(o, e, 200)
