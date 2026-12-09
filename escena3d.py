@@ -11,8 +11,10 @@ Datos que se usan (todos calculados por la propia página, nada inventado):
     velocidad media v = L/Tc de la simulación, de modo que tardan lo mismo que el agua del modelo.
   - Caudal de cada tramo de río: hidrologia.simular_red (método NRCS por subcuenca).
   - Lluvia: hietograma de diseño (bloques alternos) y lluvia efectiva (número de curva).
+  - Zona urbana (si la hay): urbano.para_escena (DANE MGN 2025; si no, IDEAM Corine o ESA WorldCover).
 """
 
+import html
 import json
 import math
 
@@ -95,6 +97,8 @@ def datos_escena(res, dem, lat_norte, lon_oeste, res_lat, res_lon, red_sim, umbr
         "cierre": list(latlon_a_malla(*res["cierre_ajustado"])),
         "tray": trayectorias,
         "piezas": piezas,
+        "geo": {"lat_norte": lat_norte, "lon_oeste": lon_oeste, "res_lat": res_lat, "res_lon": res_lon,
+                "r0": r0, "c0": c0, "f": f},
     }
 
 
@@ -113,7 +117,7 @@ def fin_animacion(sim):
 
 
 def html_escena(escena, sim, caudales, areas, velocidad_kmh, titulo, nota):
-    datos = dict(escena)
+    datos = {k: v for k, v in escena.items() if k != "geo"}
     n = fin_animacion(sim)
     datos["piezas"] = [dict(p, a=round(max(a, 1e-3), 3), q=[int(round(v * 100)) for v in q[:n]])
                        for p, q, a in zip(escena["piezas"], caudales, areas)]
@@ -128,4 +132,4 @@ def html_escena(escena, sim, caudales, areas, velocidad_kmh, titulo, nota):
     texto = json.dumps(datos, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
     with open(__file__.replace("escena3d.py", "escena3d.html"), encoding="utf-8") as f:
         plantilla = f.read()
-    return plantilla.replace("__DATOS__", texto).replace("__NOTA__", nota)
+    return plantilla.replace("__DATOS__", texto).replace("__NOTA__", html.escape(nota, quote=False))
