@@ -30,6 +30,7 @@ import hidrologia
 import escena3d
 import coberturas
 import urbano
+import variabilidad
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -37,7 +38,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -1027,6 +1028,204 @@ def seccion_clima(cuenca):
         st.caption("Temperatura media mensual (°C)")
         st.line_chart(graf["Temperatura (°C)"])
     st.dataframe(tabla, use_container_width=True, hide_index=True)
+    seccion_variabilidad(cuenca, punto)
+
+
+@st.cache_data(show_spinner=False, ttl=7 * 24 * 3600)
+def variabilidad_power_cache(lat, lon):
+    df, url = variabilidad.mensual_power(lat, lon)
+    return df, url
+
+
+@st.cache_data(show_spinner=False, ttl=24 * 3600)
+def oni_cache():
+    return variabilidad.oni()
+
+
+# Colores de cada variable: [anomalía positiva, anomalía negativa]
+COLORES_VAR = {"precipitacion": ["#38D3E3", "#F2B544"], "temperatura": ["#F28B82", "#6E8BF0"],
+               "radiacion": ["#F2B544", "#4F7C8E"]}
+COLORES_ENSO = {"El Niño": "#F28B82", "La Niña": "#6E8BF0", "Neutral": "#2A4A58"}
+
+
+def grafica_variabilidad(serie, var, norm, tend, fases):
+    """Franja ENSO arriba, anomalías anuales en barras, media móvil de 5 años y recta de tendencia de Sen."""
+    import altair as alt
+    cfg = variabilidad.VARIABLES[var]
+    col, u = cfg["columna"], cfg["unidad"]
+    d = serie[["anio", col]].dropna().copy()
+    d["anomalia"] = d[col] - norm
+    d["signo"] = d["anomalia"].apply(lambda a: "Por encima de la normal" if a >= 0 else "Por debajo de la normal")
+    d["media5"] = d["anomalia"].rolling(5, center=True, min_periods=5).mean()
+    d["pct"] = 100 * d[col] / norm if var == "precipitacion" and norm else None
+    d["fase"] = d["anio"].map(lambda a: fases.get(int(a), ("Sin dato",))[0])
+    d["x0"], d["x1"] = d["anio"] - 0.45, d["anio"] + 0.45
+    x_esc = alt.Scale(domain=[float(d["anio"].min()) - 0.6, float(d["anio"].max()) + 0.6], nice=False)
+    eje_x = alt.Axis(format="d", labelAngle=0, tickMinStep=5, grid=False)
+    franja = alt.Chart(d).mark_rect().encode(
+        x=alt.X("x0:Q", scale=x_esc, axis=None), x2="x1:Q",
+        color=alt.Color("fase:N", scale=alt.Scale(domain=list(COLORES_ENSO), range=list(COLORES_ENSO.values())),
+                        legend=alt.Legend(title="Fase ENSO del año", orient="top", direction="horizontal")),
+        tooltip=[alt.Tooltip("anio:Q", title="Año", format="d"), alt.Tooltip("fase:N", title="Fase ENSO")]
+    ).properties(height=18)
+    tips = [alt.Tooltip("anio:Q", title="Año", format="d"),
+            alt.Tooltip(f"{col}:Q", title=f"Valor ({u})", format=".2f" if cfg["decimales"] else ".0f"),
+            alt.Tooltip("anomalia:Q", title=f"Anomalía ({u})", format="+.2f" if cfg["decimales"] else "+.0f"),
+            alt.Tooltip("fase:N", title="Fase ENSO")]
+    if var == "precipitacion":
+        tips.insert(3, alt.Tooltip("pct:Q", title="% de la normal", format=".0f"))
+    barras = alt.Chart(d).mark_bar(cornerRadius=2).encode(
+        x=alt.X("x0:Q", scale=x_esc, axis=eje_x, title=None), x2="x1:Q",
+        y=alt.Y("anomalia:Q", title=f"Anomalía ({u})"),
+        color=alt.Color("signo:N", scale=alt.Scale(domain=["Por encima de la normal", "Por debajo de la normal"],
+                                                   range=COLORES_VAR[var]),
+                        legend=alt.Legend(title=None, orient="bottom", direction="horizontal")),
+        tooltip=tips)
+    cero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="#93B3BD", opacity=0.5).encode(y="y:Q")
+    media = alt.Chart(d).mark_line(color="#E4F2F5", strokeWidth=2.2, interpolate="monotone").encode(
+        x=alt.X("anio:Q", scale=x_esc), y="media5:Q")
+    capas = [barras, cero, media]
+    if tend:
+        a0, a1 = float(d["anio"].min()), float(d["anio"].max())
+        rt = pd.DataFrame({"anio": [a0, a1], "y": [tend["ordenada"] + tend["sen"] * a - norm for a in (a0, a1)]})
+        capas.append(alt.Chart(rt).mark_line(color="#F2B544" if var != "radiacion" else "#E4F2F5",
+                                             strokeDash=[7, 4], strokeWidth=2).encode(
+            x=alt.X("anio:Q", scale=x_esc), y="y:Q"))
+    principal = alt.layer(*capas).properties(height=290)
+    return alt.vconcat(franja, principal, spacing=6).resolve_scale(color="independent", x="shared")
+
+
+def mapa_calor_variabilidad(mensual, var):
+    """Anomalía de cada mes respecto a su promedio 1991–2020 (año en x, mes en y)."""
+    import altair as alt
+    cfg = variabilidad.VARIABLES[var]
+    col, u = cfg["columna"], cfg["unidad"]
+    d = mensual[["anio", "mes", col]].dropna().copy()
+    ref = d[(d["anio"] >= variabilidad.NORMAL[0]) & (d["anio"] <= variabilidad.NORMAL[1])].groupby("mes")[col].mean()
+    d["anomalia"] = d[col] - d["mes"].map(ref)
+    if var == "precipitacion":
+        d["anomalia"] = 100 * d["anomalia"] / d["mes"].map(ref).where(d["mes"].map(ref) > 0)
+        titulo, fmt = "Anomalía (% del promedio del mes)", "+.0f"
+    else:
+        titulo, fmt = f"Anomalía ({u})", "+.2f"
+    meses = clima_nasa_meses()
+    d["Mes"] = d["mes"].map(lambda m: meses[m - 1])
+    lim = float(d["anomalia"].abs().quantile(0.97)) or 1.0
+    bajo, alto = COLORES_VAR[var][1], COLORES_VAR[var][0]
+    return alt.Chart(d).mark_rect().encode(
+        x=alt.X("anio:O", title=None, axis=alt.Axis(labelAngle=-90, labelFontSize=9)),
+        y=alt.Y("Mes:N", sort=meses, title=None),
+        color=alt.Color("anomalia:Q", title=titulo,
+                        scale=alt.Scale(domain=[-lim, 0, lim], range=[bajo, "#0C2230", alto], clamp=True),
+                        legend=alt.Legend(orient="bottom", gradientLength=320)),
+        tooltip=[alt.Tooltip("anio:O", title="Año"), alt.Tooltip("Mes:N"),
+                 alt.Tooltip(f"{col}:Q", title=f"Valor ({u})", format=".1f"),
+                 alt.Tooltip("anomalia:Q", title=titulo, format=fmt)]
+    ).properties(height=260)
+
+
+def clima_nasa_meses():
+    import clima_nasa
+    return clima_nasa.MESES_ES
+
+
+def seccion_variabilidad(cuenca, punto):
+    import altair as alt
+    st.subheader("Variabilidad climática interanual")
+    st.caption("Cómo cambian la precipitación, la temperatura y la radiación de un año a otro, comparadas con la "
+               "normal climatológica 1991–2020, y su relación con El Niño y La Niña.")
+    try:
+        with st.spinner("Consultando la serie mensual de NASA POWER…"):
+            mensual, url = variabilidad_power_cache(round(punto[0], 4), round(punto[1], 4))
+    except Exception as e:
+        st.error(f"No se pudo consultar la serie mensual de NASA POWER en este momento: {e}")
+        return
+    serie = variabilidad.anual(mensual)
+    fases, aviso_oni = {}, None
+    try:
+        fases = variabilidad.fase_anual(oni_cache())
+    except Exception as e:
+        aviso_oni = f"No se pudo consultar el índice ONI de la NOAA ({e}); la gráfica se muestra sin las fases ENSO."
+
+    pestanas = st.tabs(["🌧️ Precipitación", "🌡️ Temperatura", "☀️ Radiación solar"])
+    normales, tendencias, resumen = {}, {}, {}
+    for pest, var in zip(pestanas, variabilidad.VARIABLES):
+        cfg = variabilidad.VARIABLES[var]
+        col, u, dec = cfg["columna"], cfg["unidad"], cfg["decimales"]
+        datos = serie[["anio", col]].dropna()
+        norm, n_norm = variabilidad.normal(serie, col)
+        normales[var] = norm
+        if datos.empty or norm is None:
+            with pest:
+                st.info("NASA POWER no tiene datos suficientes de esta variable en este punto.")
+            continue
+        tend = variabilidad.sen_mann_kendall(list(datos["anio"]), list(datos[col]))
+        tendencias[var] = tend
+        if fases:
+            resumen[var] = variabilidad.resumen_enso(serie, fases, col, norm)
+        desv = float(datos[col].std(ddof=1))
+        fmt = (lambda x: f"{x:,.0f}".replace(",", ".")) if dec == 0 else (lambda x: f"{x:.2f}".replace(".", ","))
+        maxi, mini = datos.loc[datos[col].idxmax()], datos.loc[datos[col].idxmin()]
+        with pest:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Normal 1991–2020", f"{fmt(norm)} {u}", help=f"Promedio de {n_norm} años completos.")
+            m2.metric("Variabilidad (CV)", f"{100 * desv / norm:.1f} %".replace(".", ","),
+                      help=f"Coeficiente de variación = desviación estándar ({fmt(desv)} {u}) / media.")
+            if tend:
+                por_decada = tend["sen"] * 10
+                texto_t = f"{por_decada:+.0f} {u}" if dec == 0 else f"{por_decada:+.2f} {u}".replace(".", ",")
+                m3.metric("Tendencia por década", texto_t, help="Pendiente de Sen (1968) × 10 años.")
+                m4.metric("Mann-Kendall", "Significativa" if tend["significativa"] else "No significativa",
+                          delta=("p < 0,001" if tend["p"] < 0.001 else f"p = {tend['p']:.3f}".replace(".", ",")),
+                          delta_color="off",
+                          help="Prueba de tendencia de Mann-Kendall, bilateral, α = 0,05.")
+            st.altair_chart(grafica_variabilidad(serie, var, norm, tend, fases), use_container_width=True)
+            st.caption(f"Barras: diferencia entre cada año y la normal 1991–2020. Línea clara: media móvil de 5 años. "
+                       f"Línea punteada: tendencia de Sen. Año más alto: {int(maxi['anio'])} ({fmt(maxi[col])} {u}); "
+                       f"año más bajo: {int(mini['anio'])} ({fmt(mini[col])} {u}).")
+            if var in resumen and resumen[var]:
+                st.markdown("**Años El Niño, La Niña y neutrales**")
+                filas = []
+                for f in resumen[var]:
+                    fila = {"Fase": f["Fase"], "Años": f["Años"],
+                            f"Media ({u})": round(f["Media"], dec if dec else 0),
+                            f"Anomalía media ({u})": round(f["Anomalía media"], dec if dec else 0)}
+                    if var == "precipitacion":
+                        fila["% de la normal"] = round(f["% de la normal"], 0)
+                    fila["Años incluidos"] = f["Lista"]
+                    filas.append(fila)
+                st.dataframe(pd.DataFrame(filas), use_container_width=True, hide_index=True)
+                d_n = {f["Fase"]: f for f in resumen[var]}
+                if var == "precipitacion" and "El Niño" in d_n and "La Niña" in d_n:
+                    st.caption(f"En este punto, los años El Niño tuvieron en promedio el "
+                               f"{d_n['El Niño']['% de la normal']:.0f} % de la lluvia normal y los años La Niña el "
+                               f"{d_n['La Niña']['% de la normal']:.0f} %. Es una comparación de promedios, no una "
+                               "prueba estadística de causa.")
+            with st.expander("Mapa de calor mensual: qué meses fueron más o menos de lo normal"):
+                st.altair_chart(mapa_calor_variabilidad(mensual, var), use_container_width=True)
+                st.caption("Cada casilla compara un mes con el promedio de ese mismo mes en 1991–2020.")
+
+    if aviso_oni:
+        st.caption(aviso_oni)
+    anios = serie.dropna(subset=["Temperatura (°C)"])["anio"]
+    st.caption(f"Datos: [NASA POWER, serie mensual {int(anios.min())}–{int(anios.max())}]({url}) en el punto "
+               f"({punto[0]:.4f}, {punto[1]:.4f}); precipitación y temperatura de MERRA-2 (≈0,5° × 0,625°) y "
+               "radiación de CERES/SRB (≈1°, desde 1984). Representan la región, no cada ladera de la cuenca. "
+               f"Fases ENSO: [ONI de la NOAA CPC]({variabilidad.FUENTES['oni'][1]}): episodio cuando el ONI es "
+               "≥ +0,5 °C o ≤ −0,5 °C en 5 trimestres móviles seguidos; un año se marca El Niño o La Niña si 6 meses "
+               "o más caen en un episodio (criterio de GeoCuenca para resumir por año). Tendencia: pendiente de Sen y "
+               "prueba de Mann-Kendall (α = 0,05).")
+    if exportar:
+        try:
+            libro = exportar.libro_variabilidad(cuenca, punto, serie, mensual, normales, tendencias, fases, resumen,
+                                                url, variabilidad.REFERENCIAS)
+            st.download_button("⬇️ Descargar la variabilidad climática (Excel)", data=libro,
+                               file_name=f'{cuenca["id"]}_variabilidad_climatica.xlsx',
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                               type="primary", key=f'var_xlsx_{cuenca["id"]}',
+                               help="Hojas: Resumen, Serie anual, Serie mensual, El Niño - La Niña y Métodos.")
+        except Exception as e:
+            st.caption(f"No se pudo preparar el Excel: {e}")
 
 
 def seccion_mapa(cuenca):
