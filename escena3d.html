@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Source Sans Pro", "Segoe UI", system-ui, sans-serif; color: #12302f; background: transparent; }
+  #app { border-radius: 12px; overflow: hidden; background: #0d1b22; border: 1px solid #1d3540; }
+  #fila { display: flex; flex-wrap: wrap; }
+  #escena { position: relative; flex: 1 1 600px; min-width: 300px; height: 600px; overflow: hidden; touch-action: none; cursor: grab; }
+  #escena:active { cursor: grabbing; }
+  #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #titulo { position: absolute; left: 14px; top: 12px; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.55); pointer-events: none; }
+  #titulo h3 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+  #titulo p { margin: 2px 0 0; font-size: 13px; opacity: .9; }
+  #reloj_gr { position: absolute; left: 14px; bottom: 14px; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none; }
+  #reloj_gr b { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+  #reloj_gr span { font-size: 14px; margin-left: 6px; opacity: .9; }
+  #reloj_gr div { font-size: 14px; margin-top: 4px; }
+  #etiqueta { position: absolute; transform: translate(-50%, -130%); background: rgba(10,25,32,.82); color: #fff; padding: 4px 9px;
+              border-radius: 7px; font-size: 13px; white-space: nowrap; pointer-events: none; border: 1px solid rgba(255,255,255,.25); }
+  #etiqueta b { color: #7fd3ff; font-size: 15px; }
+  #capas { position: absolute; right: 12px; top: 12px; background: rgba(10,25,32,.72); color: #e8f1f3; border-radius: 9px;
+           padding: 8px 11px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+  #capas label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  #ayuda { position: absolute; right: 12px; bottom: 12px; color: rgba(255,255,255,.75); font-size: 12px; pointer-events: none; text-shadow: 0 1px 4px #000; }
+  #sin_webgl { display: none; position: absolute; inset: 0; color: #fff; padding: 30px; font-size: 15px; }
+  #panel { flex: 0 1 320px; min-width: 270px; padding: 14px 16px 10px; background: #f4f8f7; }
+  .dato { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #e1eae8; font-size: 14px; }
+  .dato b { font-size: 17px; color: #0f3b3f; font-variant-numeric: tabular-nums; }
+  #q_cierre { font-size: 20px !important; color: #1f5fa8 !important; white-space: nowrap; }
+  .dato b { white-space: nowrap; }
+  #graf { width: 100%; height: 200px; margin-top: 10px; display: block; }
+  #leyenda { margin-top: 8px; font-size: 12px; color: #3f5d5b; line-height: 1.35; }
+  #barra { height: 10px; border-radius: 5px; margin: 4px 0 2px; background: linear-gradient(90deg, #c6e6f2, #6baed6, #2171b5, #6a3d9a, #e31a1c); }
+  .extremos { display: flex; justify-content: space-between; }
+  .punto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  #controles { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #ffffff; flex-wrap: wrap; border-top: 1px solid #dbe5e3; }
+  #play { background: #0f3b3f; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font-size: 15px; font-weight: 600; cursor: pointer; min-width: 122px; }
+  #play:hover { background: #1b5a5f; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }
+  #reiniciar { background: #fff; color: #0f3b3f; border: 1px solid #0f3b3f; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; }
+  #t { flex: 1 1 220px; accent-color: #0f3b3f; }
+  #controles label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  #vel { padding: 5px; border-radius: 6px; border: 1px solid #b9cbc8; font-size: 14px; }
+  #exag { width: 90px; accent-color: #0f3b3f; }
+  #nota { font-size: 11.5px; color: #5d7876; padding: 0 14px 10px; background: #fff; }
+</style></head>
+<body>
+<div id="app">
+  <div id="fila">
+    <div id="escena">
+      <canvas id="gl"></canvas>
+      <div id="titulo"><h3 id="tit"></h3><p id="subtit">Relieve real de la cuenca (Copernicus DEM)</p></div>
+      <div id="reloj_gr"><b id="reloj">0,0</b><span>horas</span><div id="estado">Cielo despejado</div></div>
+      <div id="etiqueta">Punto de cierre · <b id="et_q">0</b> m³/s</div>
+      <div id="capas" aria-label="Capas de la escena">
+        <label><input type="checkbox" id="c_lluvia" checked> Lluvia</label>
+        <label><input type="checkbox" id="c_nubes" checked> Nubes</label>
+        <label><input type="checkbox" id="c_part" checked> Escorrentía</label>
+        <label><input type="checkbox" id="c_rios" checked> Caudal en ríos</label>
+        <label><input type="checkbox" id="c_giro" checked> Giro automático</label>
+      </div>
+      <div id="ayuda">Arrastre para girar · rueda o dos dedos para acercar</div>
+      <div id="sin_webgl">Su navegador no permite gráficos 3D (WebGL). Use la gráfica fija de abajo.</div>
+    </div>
+    <div id="panel">
+      <div class="dato"><span>Lluvia en este momento</span><b id="i_ahora">—</b></div>
+      <div class="dato"><span>Lluvia acumulada</span><b id="p_acum">—</b></div>
+      <div class="dato"><span>Escorrentía acumulada</span><b id="pe_acum">—</b></div>
+      <div class="dato"><span>Caudal en el punto de cierre</span><b id="q_cierre">—</b></div>
+      <div class="dato"><span>Pico en el cierre</span><b id="pico">—</b></div>
+      <canvas id="graf"></canvas>
+      <div id="leyenda">
+        <span class="punto" style="background:#bfe3ff"></span>agua que escurre por las laderas ·
+        <span class="punto" style="background:#33b4ff"></span>agua en los cauces<br>
+        Color del río: caudal por km² drenado (m³/s/km²); el ancho crece con el caudal.
+        <div id="barra"></div>
+        <div class="extremos"><span>0</span><span id="esp_max">—</span></div>
+      </div>
+    </div>
+  </div>
+  <div id="controles">
+    <button id="play" aria-label="Reproducir la tormenta">▶ Reproducir</button>
+    <button id="reiniciar" aria-label="Volver al inicio">↺ Inicio</button>
+    <input id="t" type="range" min="0" max="1000" value="0" aria-label="Instante de la simulación">
+    <label>Velocidad <select id="vel"><option value="0.5">lenta</option><option value="1" selected>normal</option><option value="2">rápida</option><option value="4">muy rápida</option></select></label>
+    <label>Relieve ×<span id="exag_v">1,8</span> <input id="exag" type="range" min="1" max="4" step="0.2" value="1.8" aria-label="Exageración vertical del relieve"></label>
+  </div>
+  <div id="nota">__NOTA__</div>
+</div>
+<script>
+"use strict";
+const D = __DATOS__;
+const fmt = (x, d) => Number(x).toLocaleString("es-CO", {minimumFractionDigits: d, maximumFractionDigits: d});
+const T = D.t, NT = T.length, DT = T[1] - T[0], TMAX = T[NT - 1];
+const reducido = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+document.getElementById("tit").textContent = D.titulo;
+
+// ================= datos derivados =================
+const NX = D.nx, NY = D.ny, DXK = D.dx / 1000, DYK = D.dy / 1000;
+const W = (NX - 1) * DXK, H = (NY - 1) * DYK, ESC = Math.max(W, H);
+let EXAG = 1.8;
+const QMAX = Math.max(...D.q_cierre), IMAX = Math.max(...D.hiet) / DT, PEMAX = Math.max(...D.pe) / DT;
+let ESPMAX = 1e-9;
+D.piezas.forEach(p => { const m = Math.max(...p.q) / 100 / p.a; if (m > ESPMAX) ESPMAX = m; });
+document.getElementById("esp_max").textContent = fmt(ESPMAX, 2);
+function intensidad(t) { const k = Math.floor(t / DT); return k >= 0 && k < D.hiet.length ? D.hiet[k] / DT : 0; }
+function peTasa(t) { const k = Math.floor(t / DT); return k >= 0 && k < D.pe.length ? D.pe[k] / DT : 0; }
+function interp(arr, t) { const x = t / DT, i = Math.max(0, Math.min(Math.floor(x), NT - 2)), r = Math.min(Math.max(x - i, 0), 1); return arr[i] + (arr[i + 1] - arr[i]) * r; }
+// nubosidad: sube antes de la lluvia y se disipa después
+const nub = D.hiet.map((_, k) => { let m = 0; for (let j = k - 3; j <= k + 3; j++) if (j >= 0 && j < D.hiet.length) m = Math.max(m, D.hiet[j] / DT / IMAX * (1 - Math.abs(j - k) * 0.12)); return Math.min(1, 0.25 + m); });
+function nubosidad(t) { const k = Math.floor(t / DT); if (k < -4 || k > D.hiet.length + 4) return 0; const kk = Math.max(0, Math.min(D.hiet.length - 1, k)); const borde = k < 0 ? 1 + k / 4 : k >= D.hiet.length ? 1 - (k - D.hiet.length + 1) / 5 : 1; return Math.max(0, nub[kk] * borde); }
+
+function hRaw(gx, gy) {
+  gx = Math.max(0, Math.min(NX - 1.001, gx)); gy = Math.max(0, Math.min(NY - 1.001, gy));
+  const i = Math.floor(gx), j = Math.floor(gy), a = gx - i, b = gy - j;
+  const h00 = D.h[j * NX + i], h10 = D.h[j * NX + i + 1], h01 = D.h[(j + 1) * NX + i], h11 = D.h[(j + 1) * NX + i + 1];
+  return (h00 * (1 - a) + h10 * a) * (1 - b) + (h01 * (1 - a) + h11 * a) * b;
+}
+const H0 = D.hmin;
+function wx(gx) { return (gx - (NX - 1) / 2) * DXK; }
+function wz(gy) { return (gy - (NY - 1) / 2) * DYK; }
+function wy(h) { return (h - H0) / 1000 * EXAG; }
+function punto(gx, gy, lift) { return [wx(gx), wy(hRaw(gx, gy)) + (lift || 0), wz(gy)]; }
+
+// ================= WebGL =================
+const lienzo = document.getElementById("gl");
+const gl = lienzo.getContext("webgl", {antialias: true, alpha: false});
+if (!gl) { document.getElementById("sin_webgl").style.display = "block"; throw new Error("sin WebGL"); }
+
+function prog(vs, fs) {
+  const p = gl.createProgram();
+  [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]].forEach(([t, src]) => {
+    const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  });
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  p.a = n => gl.getAttribLocation(p, n); p.u = n => gl.getUniformLocation(p, n);
+  return p;
+}
+function buf(data, tipo, dinamico) {
+  const b = gl.createBuffer(); gl.bindBuffer(tipo || gl.ARRAY_BUFFER, b);
+  gl.bufferData(tipo || gl.ARRAY_BUFFER, data, dinamico ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); return b;
+}
+function attr(p, nombre, b, n) { const l = p.a(nombre); if (l < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 0, 0); }
+function apagar(p, nombres) { nombres.forEach(n => { const l = p.a(n); if (l >= 0) gl.disableVertexAttribArray(l); }); }
+
+const pTerreno = prog(`
+attribute vec3 aPos; attribute vec3 aNor; attribute vec3 aCol; attribute float aMask;
+uniform mat4 uMVP; varying vec3 vNor; varying vec3 vCol; varying vec3 vPos; varying float vMask;
+void main(){ vNor=aNor; vCol=aCol; vPos=aPos; vMask=aMask; gl_Position=uMVP*vec4(aPos,1.0); }`, `
+precision mediump float;
+uniform vec3 uSol; uniform vec3 uCam; uniform vec3 uNiebla; uniform float uLuz; uniform float uMoj; uniform float uDens; uniform float uRayo;
+varying vec3 vNor; varying vec3 vCol; varying vec3 vPos; varying float vMask;
+void main(){
+  vec3 n=normalize(vNor); vec3 v=normalize(uCam-vPos);
+  float dif=max(dot(n,uSol),0.0);
+  vec3 c=vCol*(0.34+0.78*uLuz*dif);
+  float m=uMoj*vMask;
+  c=mix(c, c*vec3(0.52,0.62,0.78), m*0.65);
+  float esp=pow(max(dot(n,normalize(uSol+v)),0.0),36.0);
+  c+=vec3(0.75,0.85,1.0)*esp*m*0.55*(0.4+uLuz);
+  c+=vec3(0.55,0.6,0.75)*uRayo*0.35;
+  float d=length(uCam-vPos); float f=1.0-exp(-d*uDens);
+  gl_FragColor=vec4(mix(c,uNiebla,clamp(f,0.0,0.85)),1.0);
+}`);
+const pColor = prog(`
+attribute vec3 aPos; attribute vec4 aCol; uniform mat4 uMVP; varying vec4 vCol;
+void main(){ vCol=aCol; gl_Position=uMVP*vec4(aPos,1.0); }`, `
+precision mediump float; varying vec4 vCol; void main(){ gl_FragColor=vCol; }`);
+const pPuntos = prog(`
+attribute vec3 aPos; attribute vec4 aCol; attribute float aTam; uniform mat4 uMVP; uniform float uEsc; varying vec4 vCol;
+void main(){ vCol=aCol; gl_Position=uMVP*vec4(aPos,1.0); gl_PointSize=clamp(aTam*uEsc/gl_Position.w,1.5,48.0); }`, `
+precision mediump float; varying vec4 vCol;
+void main(){ vec2 q=gl_PointCoord-0.5; float r=length(q)*2.0; if(r>1.0) discard; gl_FragColor=vec4(vCol.rgb, vCol.a*(1.0-r*r)); }`);
+const pNube = prog(`
+attribute vec3 aPos; attribute vec2 aUV; uniform mat4 uMVP; uniform vec2 uDes; uniform vec2 uExt; varying vec2 vUV; varying float vBorde;
+void main(){ vUV=aUV+uDes; vec2 q=abs(aPos.xz)/uExt; vBorde=1.0-smoothstep(0.45,1.0,length(q)*0.85); gl_Position=uMVP*vec4(aPos,1.0); }`, `
+precision mediump float; uniform sampler2D uTex; uniform float uAlfa; uniform vec3 uTinte; varying vec2 vUV; varying float vBorde;
+void main(){ vec4 t=texture2D(uTex,vUV); gl_FragColor=vec4(uTinte*(0.75+0.35*t.r), t.a*uAlfa*vBorde); }`);
+
+// ---------- terreno ----------
+const NV = NX * NY;
+const tPos = new Float32Array(NV * 3), tNor = new Float32Array(NV * 3), tCol = new Float32Array(NV * 3), tMask = new Float32Array(NV);
+const rampaH = [[0, [47,107,58]], [0.22, [86,135,66]], [0.45, [150,156,88]], [0.66, [156,124,86]], [0.84, [128,116,104]], [1, [226,224,218]]];
+function colorH(f) {
+  f = Math.max(0, Math.min(1, f));
+  for (let k = 1; k < rampaH.length; k++) if (f <= rampaH[k][0]) {
+    const [f0, a] = rampaH[k - 1], [f1, b] = rampaH[k], r = (f - f0) / (f1 - f0);
+    return [0, 1, 2].map(i => (a[i] + (b[i] - a[i]) * r) / 255);
+  }
+  return rampaH[rampaH.length - 1][1].map(x => x / 255);
+}
+for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+  const k = j * NX + i, m = D.m[k] / 100;
+  let c = colorH((D.h[k] - D.hmin) / (D.hmax - D.hmin));
+  if (m < 0.5) { const g = (c[0] + c[1] + c[2]) / 3; c = c.map(x => (x * 0.45 + g * 0.55) * 0.5); }
+  tCol.set(c, k * 3); tMask[k] = m;
+}
+const indices = [];
+for (let j = 0; j < NY - 1; j++) for (let i = 0; i < NX - 1; i++) { const a = j * NX + i; indices.push(a, a + NX, a + 1, a + 1, a + NX, a + NX + 1); }
+const bIdx = buf(new Uint16Array(indices), gl.ELEMENT_ARRAY_BUFFER);
+const bTPos = buf(tPos, null, true), bTNor = buf(tNor, null, true), bTCol = buf(tCol), bTMask = buf(tMask);
+function construirTerreno() {
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const k = j * NX + i;
+    tPos[k * 3] = wx(i); tPos[k * 3 + 1] = wy(D.h[k]); tPos[k * 3 + 2] = wz(j);
+  }
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const k = j * NX + i, il = Math.max(0, i - 1), ir = Math.min(NX - 1, i + 1), ju = Math.max(0, j - 1), jd = Math.min(NY - 1, j + 1);
+    const dhx = (wy(D.h[j * NX + ir]) - wy(D.h[j * NX + il])) / ((ir - il) * DXK);
+    const dhz = (wy(D.h[jd * NX + i]) - wy(D.h[ju * NX + i])) / ((jd - ju) * DYK);
+    const l = Math.hypot(dhx, 1, dhz); tNor[k * 3] = -dhx / l; tNor[k * 3 + 1] = 1 / l; tNor[k * 3 + 2] = -dhz / l;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, bTPos); gl.bufferData(gl.ARRAY_BUFFER, tPos, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bTNor); gl.bufferData(gl.ARRAY_BUFFER, tNor, gl.DYNAMIC_DRAW);
+}
+
+// ---------- contorno, trayectorias y ríos (posiciones en el mundo) ----------
+let contornoPos = new Float32Array(0), contornoCol = new Float32Array(0);
+const bCPos = buf(new Float32Array(3), null, true), bCCol = buf(new Float32Array(4), null, true);
+const tray = D.tray.map(t => {
+  const n = t.p.length / 2, s = new Float32Array(n);
+  for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot((t.p[2 * i] - t.p[2 * i - 2]) * D.dx, (t.p[2 * i + 1] - t.p[2 * i - 1]) * D.dy) / 1000;
+  return {g: t.p, n: n, s: s, k: t.k, L: s[n - 1], w: null};
+});
+const LMEDIO = tray.reduce((a, t) => a + t.L, 0) / Math.max(1, tray.length);
+function construirLineas() {
+  const lift = ESC * 0.0025, pts = [], cols = [];
+  for (let i = 0; i < D.contorno.length; i++) {
+    const a = D.contorno[i], b = D.contorno[(i + 1) % D.contorno.length];
+    pts.push(...punto(a[0], a[1], lift), ...punto(b[0], b[1], lift)); cols.push(1, 1, 1, 0.9, 1, 1, 1, 0.9);
+  }
+  contornoPos = new Float32Array(pts); contornoCol = new Float32Array(cols);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bCPos); gl.bufferData(gl.ARRAY_BUFFER, contornoPos, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bCCol); gl.bufferData(gl.ARRAY_BUFFER, contornoCol, gl.DYNAMIC_DRAW);
+  tray.forEach(t => { t.w = new Float32Array(t.n * 3); for (let i = 0; i < t.n; i++) t.w.set(punto(t.g[2 * i], t.g[2 * i + 1], ESC * 0.002), i * 3); });
+  D.piezas.forEach(p => { p.w = p.c.map(c => punto(c[0], c[1], ESC * 0.0016)); });
+}
+let nSeg = 0; D.piezas.forEach(p => nSeg += p.c.length - 1);
+const rPos = new Float32Array(nSeg * 18), rCol = new Float32Array(nSeg * 24);
+const bRPos = buf(rPos, null, true), bRCol = buf(rCol, null, true);
+const rampa = [[198,230,242],[107,174,214],[33,113,181],[106,61,154],[227,26,28]];
+function colorQ(f) {
+  f = Math.max(0, Math.min(1, f)) * (rampa.length - 1);
+  const i = Math.min(Math.floor(f), rampa.length - 2), r = f - i, a = rampa[i], b = rampa[i + 1];
+  return [0, 1, 2].map(k => (a[k] + (b[k] - a[k]) * r) / 255);
+}
+function construirRios(t) {
+  let o = 0, oc = 0;
+  D.piezas.forEach(p => {
+    const q = interp(p.q, t) / 100, c = colorQ(q / p.a / ESPMAX);
+    const w = ESC * (0.0011 + 0.0006 * p.o) + ESC * 0.011 * Math.sqrt(Math.max(q, 0) / QMAX);
+    for (let i = 0; i < p.w.length - 1; i++) {
+      const a = p.w[i], b = p.w[i + 1];
+      let nx = -(b[2] - a[2]), nz = b[0] - a[0]; const l = Math.hypot(nx, nz) || 1; nx = nx / l * w; nz = nz / l * w;
+      const v = [a[0] + nx, a[1], a[2] + nz, a[0] - nx, a[1], a[2] - nz, b[0] + nx, b[1], b[2] + nz,
+                 a[0] - nx, a[1], a[2] - nz, b[0] - nx, b[1], b[2] - nz, b[0] + nx, b[1], b[2] + nz];
+      rPos.set(v, o); o += 18;
+      for (let k = 0; k < 6; k++) { rCol.set([c[0], c[1], c[2], 0.95], oc); oc += 4; }
+    }
+  });
+  gl.bindBuffer(gl.ARRAY_BUFFER, bRPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, rPos);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bRCol); gl.bufferSubData(gl.ARRAY_BUFFER, 0, rCol);
+}
+
+// ---------- lluvia ----------
+const celdasCuenca = []; for (let k = 0; k < NV; k++) if (D.m[k] >= 50) celdasCuenca.push(k);
+const NG = 6000, gotas = [];
+for (let n = 0; n < NG; n++) {
+  const k = celdasCuenca[Math.floor(Math.random() * celdasCuenca.length)];
+  gotas.push({gx: k % NX + Math.random() - 0.5, gy: Math.floor(k / NX) + Math.random() - 0.5, f: Math.random()});
+}
+const gPos = new Float32Array(NG * 6), gCol = new Float32Array(NG * 8);
+for (let n = 0; n < NG; n++) gCol.set([0.78, 0.88, 1.0, 0.0, 0.78, 0.88, 1.0, 0.6], n * 8);
+const bGPos = buf(gPos, null, true), bGCol = buf(gCol);
+let techo = 0;
+function moverLluvia(nVis, seg) {
+  const caida = techo, largo = ESC * 0.018, viento = ESC * 0.004;
+  for (let n = 0; n < nVis; n++) {
+    const g = gotas[n]; g.f = (g.f + seg * 0.9) % 1;
+    const x = wx(g.gx), z = wz(g.gy), suelo = wy(hRaw(g.gx, g.gy)), y = suelo + (1 - g.f) * (caida - suelo);
+    gPos.set([x - viento, y + largo, z, x, y, z], n * 6);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, bGPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, gPos.subarray(0, nVis * 6));
+}
+
+// ---------- partículas de escorrentía ----------
+const NP = 7000, part = new Int32Array(NP).fill(-1), partS = new Float32Array(NP), partI = new Int32Array(NP);
+const pPos = new Float32Array(NP * 3), pCol = new Float32Array(NP * 4), pTam = new Float32Array(NP);
+const bPPos = buf(pPos, null, true), bPCol = buf(pCol, null, true), bPTam = buf(pTam, null, true);
+let libres = []; for (let i = NP - 1; i >= 0; i--) libres.push(i);
+const TASA = 0.85 * NP / Math.max(PEMAX * LMEDIO / D.v, 1e-6);  // partículas por hora de simulación por mm/h
+let resto = 0, nVivas = 0;
+function avanzarParticulas(dtSim, subir) {
+  resto += TASA * peTasa(tActual) * dtSim;
+  while (resto >= 1 && libres.length) {
+    resto -= 1; const i = libres.pop(), t = Math.floor(Math.random() * tray.length);
+    part[i] = t; partS[i] = Math.random() * 0.02 * tray[t].L; partI[i] = 0;
+  }
+  if (resto > 50) resto = 50;
+  const ds = D.v * dtSim, base = ESC * 0.0095;
+  let n = 0;
+  for (let i = 0; i < NP; i++) {
+    const t = part[i]; if (t < 0) continue;
+    const tr = tray[t]; partS[i] += ds;
+    if (partS[i] >= tr.L) { part[i] = -1; libres.push(i); continue; }
+    let k = partI[i]; while (k < tr.n - 2 && tr.s[k + 1] < partS[i]) k++; partI[i] = k;
+    const r = (partS[i] - tr.s[k]) / Math.max(tr.s[k + 1] - tr.s[k], 1e-6), w = tr.w;
+    pPos[n * 3] = w[k * 3] + (w[k * 3 + 3] - w[k * 3]) * r;
+    pPos[n * 3 + 1] = w[k * 3 + 1] + (w[k * 3 + 4] - w[k * 3 + 1]) * r;
+    pPos[n * 3 + 2] = w[k * 3 + 2] + (w[k * 3 + 5] - w[k * 3 + 2]) * r;
+    if (k >= tr.k) { pCol.set([0.25, 0.78, 1.0, 0.9], n * 4); pTam[n] = base * 1.3; }
+    else { pCol.set([0.85, 0.94, 1.0, 0.75], n * 4); pTam[n] = base * 0.75; }
+    n++;
+  }
+  nVivas = n;
+  if (subir === false) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, bPPos); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pPos.subarray(0, n * 3));
+  gl.bindBuffer(gl.ARRAY_BUFFER, bPCol); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pCol.subarray(0, n * 4));
+  gl.bindBuffer(gl.ARRAY_BUFFER, bPTam); gl.bufferSubData(gl.ARRAY_BUFFER, 0, pTam.subarray(0, n));
+}
+function reiniciarParticulas() { part.fill(-1); libres = []; for (let i = NP - 1; i >= 0; i--) libres.push(i); resto = 0; nVivas = 0; }
+function saltarA(t) {  // recalcula dónde estaría cada partícula en el instante t
+  reiniciarParticulas(); const meta = t, paso = DT / 4; tActual = 0;
+  while (tActual < meta - 1e-9) { const d = Math.min(paso, meta - tActual); tActual += d; avanzarParticulas(d, false); }
+  tActual = meta; avanzarParticulas(0, true);
+}
+
+// ---------- nubes ----------
+const texNube = (() => {
+  const c = document.createElement("canvas"); c.width = c.height = 512; const x = c.getContext("2d");
+  for (let n = 0; n < 230; n++) {
+    const cx = Math.random() * 512, cy = Math.random() * 512, r = 18 + Math.random() * 70, a = 0.08 + Math.random() * 0.22;
+    for (const ox of [-512, 0, 512]) for (const oy of [-512, 0, 512]) {
+      const g = x.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r);
+      g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, "rgba(255,255,255,0)");
+      x.fillStyle = g; x.beginPath(); x.arc(cx + ox, cy + oy, r, 0, 7); x.fill();
+    }
+  }
+  const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  return t;
+})();
+const bNPos = buf(new Float32Array(36), null, true), bNUV = buf(new Float32Array([0,0, 1.6,0, 0,1.6, 1.6,0, 1.6,1.6, 0,1.6, 0.3,0.2, 1.9,0.2, 0.3,1.8, 1.9,0.2, 1.9,1.8, 0.3,1.8]));
+function construirNubes() {
+  const yMax = wy(D.hmax); techo = yMax + ESC * 0.12;
+  const a = W * 0.75, b = H * 0.75, y1 = techo + ESC * 0.02, y2 = techo + ESC * 0.06;
+  gl.bindBuffer(gl.ARRAY_BUFFER, bNPos);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-a,y1,-b, a,y1,-b, -a,y1,b, a,y1,-b, a,y1,b, -a,y1,b,
+                                                    -a,y2,-b, a,y2,-b, -a,y2,b, a,y2,-b, a,y2,b, -a,y2,b]), gl.DYNAMIC_DRAW);
+}
+
+// ---------- cámara ----------
+let giro = -0.75, incl = 0.68, dist = ESC * 1.6, auto = true;
+const objetivo = [0, wy((D.hmin + D.hmax) / 2) * 0.6, 0];
+function perspectiva(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2); return [t / asp,0,0,0, 0,t,0,0, 0,0,(f + n) / (n - f),-1, 0,0,2 * f * n / (n - f),0]; }
+function mirar(e, c) {
+  let z = [e[0] - c[0], e[1] - c[1], e[2] - c[2]]; let l = Math.hypot(...z); z = z.map(v => v / l);
+  let x = [z[2], 0, -z[0]]; l = Math.hypot(...x) || 1; x = x.map(v => v / l);
+  const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
+  const d = (a) => a[0] * e[0] + a[1] * e[1] + a[2] * e[2];
+  return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -d(x), -d(y), -d(z), 1];
+}
+function mult(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+const caja = document.getElementById("escena");
+let punteros = new Map(), distPinza = 0;
+caja.addEventListener("pointerdown", e => { punteros.set(e.pointerId, [e.clientX, e.clientY]); caja.setPointerCapture(e.pointerId); auto = false; document.getElementById("c_giro").checked = false; });
+caja.addEventListener("pointermove", e => {
+  if (!punteros.has(e.pointerId)) return;
+  const [x0, y0] = punteros.get(e.pointerId); punteros.set(e.pointerId, [e.clientX, e.clientY]);
+  if (punteros.size === 1) { giro -= (e.clientX - x0) * 0.006; incl = Math.max(0.12, Math.min(1.45, incl + (e.clientY - y0) * 0.005)); }
+  else if (punteros.size === 2) { const p = [...punteros.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); if (distPinza) dist = Math.max(ESC * 0.25, Math.min(ESC * 3, dist * distPinza / d)); distPinza = d; }
+});
+const soltar = e => { punteros.delete(e.pointerId); if (punteros.size < 2) distPinza = 0; };
+caja.addEventListener("pointerup", soltar); caja.addEventListener("pointercancel", soltar);
+caja.addEventListener("wheel", e => { e.preventDefault(); dist = Math.max(ESC * 0.25, Math.min(ESC * 3, dist * Math.exp(e.deltaY * 0.0012))); }, {passive: false});
+
+// ---------- gráfica del panel ----------
+const graf = document.getElementById("graf"), g2 = graf.getContext("2d");
+function dibujarGrafica() {
+  const k = window.devicePixelRatio || 1, Wg = graf.clientWidth, Hg = graf.clientHeight;
+  if (graf.width !== Wg * k) { graf.width = Wg * k; graf.height = Hg * k; }
+  g2.setTransform(k, 0, 0, k, 0, 0); g2.clearRect(0, 0, Wg, Hg);
+  const izq = 34, der = 6, arriba = 6, hL = 52, sep = 10, abajo = 18;
+  const x = t => izq + (Wg - izq - der) * t / TMAX, pMax = Math.max(...D.hiet);
+  D.hiet.forEach((p, j) => {
+    const x0 = x(j * DT), x1 = x((j + 1) * DT), pas = j * DT < tActual;
+    g2.fillStyle = pas ? "#7fb3d5" : "#d7e6ef"; g2.fillRect(x0, arriba, Math.max(1, x1 - x0 - 0.5), hL * p / pMax);
+    g2.fillStyle = pas ? "#1b4f72" : "#b9c9d3"; g2.fillRect(x0, arriba, Math.max(1, x1 - x0 - 0.5), hL * D.pe[j] / pMax);
+  });
+  const y0 = arriba + hL + sep, hQ = Hg - y0 - abajo, y = q => y0 + hQ - hQ * q / (QMAX * 1.08);
+  g2.strokeStyle = "#c3d0ce"; g2.setLineDash([4, 3]); g2.lineWidth = 1.2; g2.beginPath();
+  T.forEach((t, j) => j ? g2.lineTo(x(t), y(D.q_cierre[j])) : g2.moveTo(x(t), y(D.q_cierre[j]))); g2.stroke(); g2.setLineDash([]);
+  const qa = interp(D.q_cierre, tActual);
+  g2.beginPath(); g2.moveTo(x(0), y(0));
+  for (let j = 0; j < NT && T[j] <= tActual; j++) g2.lineTo(x(T[j]), y(D.q_cierre[j]));
+  g2.lineTo(x(tActual), y(qa)); g2.lineTo(x(tActual), y(0)); g2.closePath(); g2.fillStyle = "rgba(31,95,168,0.22)"; g2.fill();
+  g2.beginPath(); for (let j = 0; j < NT && T[j] <= tActual; j++) j ? g2.lineTo(x(T[j]), y(D.q_cierre[j])) : g2.moveTo(x(T[j]), y(D.q_cierre[j]));
+  g2.lineTo(x(tActual), y(qa)); g2.strokeStyle = "#1f5fa8"; g2.lineWidth = 2.2; g2.stroke();
+  g2.strokeStyle = "#d35400"; g2.lineWidth = 1.5; g2.beginPath(); g2.moveTo(x(tActual), arriba); g2.lineTo(x(tActual), y0 + hQ); g2.stroke();
+  g2.fillStyle = "#5d7876"; g2.font = "11px system-ui, sans-serif";
+  g2.fillText("lluvia", 0, arriba + 10); g2.fillText(fmt(QMAX, 0), 0, y(QMAX) + 4); g2.fillText("m³/s", 0, y0 + hQ * 0.55);
+  const paso = TMAX > 24 ? 6 : TMAX > 12 ? 3 : TMAX > 6 ? 2 : 1;
+  for (let h = 0; h <= TMAX; h += paso) g2.fillText(h + " h", x(h) - 8, Hg - 4);
+}
+
+// ---------- ciclo ----------
+let tActual = 0, corriendo = false, ultimo = null, rayo = 0, tiempoReal = 0;
+const kPico = D.q_cierre.indexOf(QMAX);
+document.getElementById("pico").textContent = `${fmt(QMAX, 1)} m³/s a las ${fmt(T[kPico], 2)} h`;
+const boton = document.getElementById("play"), deslizador = document.getElementById("t");
+const capa = id => document.getElementById(id).checked;
+function mezcla(a, b, f) { return a.map((v, i) => v + (b[i] - v) * f); }
+
+function cuadro(ts) {
+  if (ultimo === null) ultimo = ts;
+  const seg = Math.min(0.1, (ts - ultimo) / 1000); ultimo = ts; tiempoReal += seg;
+  if (corriendo) {
+    const vel = parseFloat(document.getElementById("vel").value), dtSim = seg * vel * TMAX / 32;
+    tActual = Math.min(TMAX, tActual + dtSim);
+    avanzarParticulas(dtSim, true);
+    if (tActual >= TMAX) { corriendo = false; boton.textContent = "▶ Repetir"; }
+    deslizador.value = Math.round(1000 * tActual / TMAX);
+  }
+  if (auto && capa("c_giro") && !reducido) giro += seg * 0.06;
+  const i = intensidad(tActual), fi = i / IMAX, nb = capa("c_nubes") ? nubosidad(tActual) : 0;
+  if (corriendo && fi > 0.55 && Math.random() < seg * 0.5 && !reducido) rayo = 1;
+  rayo = Math.max(0, rayo - seg * 5);
+
+  // tamaño del lienzo
+  const k = Math.min(window.devicePixelRatio || 1, 2), cw = lienzo.clientWidth, ch = lienzo.clientHeight;
+  if (lienzo.width !== Math.round(cw * k) || lienzo.height !== Math.round(ch * k)) { lienzo.width = Math.round(cw * k); lienzo.height = Math.round(ch * k); }
+  gl.viewport(0, 0, lienzo.width, lienzo.height);
+  const tormenta = Math.max(nubosidad(tActual), 0);
+  const cielo = mezcla([0.62, 0.77, 0.9], [0.32, 0.36, 0.42], tormenta * 0.9).map(v => Math.min(1, v + rayo * 0.35));
+  gl.clearColor(cielo[0], cielo[1], cielo[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST);
+
+  const ojo = [objetivo[0] + dist * Math.cos(incl) * Math.sin(giro), objetivo[1] + dist * Math.sin(incl), objetivo[2] + dist * Math.cos(incl) * Math.cos(giro)];
+  const MVP = mult(perspectiva(0.75, cw / ch, ESC * 0.01, ESC * 10), mirar(ojo, objetivo));
+  const sol = (() => { const s = [0.45, 0.8, 0.35], l = Math.hypot(...s); return s.map(v => v / l); })();
+
+  // terreno
+  gl.useProgram(pTerreno);
+  gl.uniformMatrix4fv(pTerreno.u("uMVP"), false, MVP);
+  gl.uniform3fv(pTerreno.u("uSol"), sol); gl.uniform3fv(pTerreno.u("uCam"), ojo); gl.uniform3fv(pTerreno.u("uNiebla"), cielo);
+  gl.uniform1f(pTerreno.u("uLuz"), 1 - 0.5 * tormenta);
+  const pa = acumulado(D.pe, tActual), ptot = D.pe.reduce((a, b) => a + b, 0) || 1;
+  const mojado = Math.min(1, 0.7 * Math.sqrt(acumulado(D.hiet, tActual) / (D.hiet.reduce((a, b) => a + b, 0) || 1)) + 0.5 * peTasa(tActual) / (PEMAX || 1));
+  gl.uniform1f(pTerreno.u("uMoj"), Math.max(0, mojado - Math.max(0, tActual - D.hiet.length * DT) / (TMAX * 0.8)));
+  gl.uniform1f(pTerreno.u("uDens"), (0.08 + 0.22 * tormenta) / ESC); gl.uniform1f(pTerreno.u("uRayo"), rayo);
+  attr(pTerreno, "aPos", bTPos, 3); attr(pTerreno, "aNor", bTNor, 3); attr(pTerreno, "aCol", bTCol, 3); attr(pTerreno, "aMask", bTMask, 1);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
+  apagar(pTerreno, ["aPos", "aNor", "aCol", "aMask"]);
+
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(pColor); gl.uniformMatrix4fv(pColor.u("uMVP"), false, MVP);
+  // ríos
+  if (capa("c_rios")) {
+    construirRios(tActual);
+    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -8);
+    attr(pColor, "aPos", bRPos, 3); attr(pColor, "aCol", bRCol, 4); gl.drawArrays(gl.TRIANGLES, 0, nSeg * 6);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+  }
+  // contorno
+  attr(pColor, "aPos", bCPos, 3); attr(pColor, "aCol", bCCol, 4); gl.drawArrays(gl.LINES, 0, contornoPos.length / 3);
+  // lluvia
+  const nG = capa("c_lluvia") ? Math.round(NG * Math.sqrt(fi)) : 0;
+  if (nG > 0) {
+    moverLluvia(nG, reducido ? 0 : seg);
+    gl.depthMask(false); attr(pColor, "aPos", bGPos, 3); attr(pColor, "aCol", bGCol, 4); gl.drawArrays(gl.LINES, 0, nG * 2); gl.depthMask(true);
+  }
+  apagar(pColor, ["aPos", "aCol"]);
+  // partículas
+  if (capa("c_part") && nVivas > 0) {
+    gl.useProgram(pPuntos); gl.uniformMatrix4fv(pPuntos.u("uMVP"), false, MVP);
+    gl.uniform1f(pPuntos.u("uEsc"), lienzo.height / (2 * Math.tan(0.375)));
+    gl.depthMask(false); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+    attr(pPuntos, "aPos", bPPos, 3); attr(pPuntos, "aCol", bPCol, 4); attr(pPuntos, "aTam", bPTam, 1);
+    gl.drawArrays(gl.POINTS, 0, nVivas);
+    apagar(pPuntos, ["aPos", "aCol", "aTam"]);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(true);
+  }
+  // nubes
+  if (nb > 0.01) {
+    gl.useProgram(pNube); gl.uniformMatrix4fv(pNube.u("uMVP"), false, MVP);
+    gl.uniform2f(pNube.u("uDes"), tiempoReal * 0.004, tiempoReal * 0.0015); gl.uniform2f(pNube.u("uExt"), W * 0.75, H * 0.75);
+    gl.uniform1f(pNube.u("uAlfa"), 0.62 * nb); gl.uniform3fv(pNube.u("uTinte"), mezcla([0.95, 0.96, 0.98], [0.42, 0.45, 0.5], tormenta).map(v => v + rayo * 0.4));
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texNube); gl.uniform1i(pNube.u("uTex"), 0);
+    gl.depthMask(false); attr(pNube, "aPos", bNPos, 3); attr(pNube, "aUV", bNUV, 2); gl.drawArrays(gl.TRIANGLES, 0, 12); gl.depthMask(true);
+    apagar(pNube, ["aPos", "aUV"]);
+  }
+  gl.disable(gl.BLEND);
+
+  // etiqueta del punto de cierre
+  const c = punto(D.cierre[0], D.cierre[1], ESC * 0.01);
+  const cx = MVP[0] * c[0] + MVP[4] * c[1] + MVP[8] * c[2] + MVP[12], cy = MVP[1] * c[0] + MVP[5] * c[1] + MVP[9] * c[2] + MVP[13], cw2 = MVP[3] * c[0] + MVP[7] * c[1] + MVP[11] * c[2] + MVP[15];
+  const et = document.getElementById("etiqueta");
+  if (cw2 > 0) { et.style.display = "block"; et.style.left = ((cx / cw2 + 1) / 2 * cw) + "px"; et.style.top = ((1 - cy / cw2) / 2 * ch) + "px"; } else et.style.display = "none";
+  actualizarPanel(i, pa);
+  requestAnimationFrame(cuadro);
+}
+function acumulado(arr, t) {
+  const n = Math.min(Math.floor(t / DT), arr.length); let s = 0; for (let j = 0; j < n; j++) s += arr[j];
+  if (n < arr.length) s += arr[n] * (t / DT - n); return s;
+}
+let ultimoPanel = -1;
+function actualizarPanel(i, pea) {
+  const q = interp(D.q_cierre, tActual);
+  document.getElementById("et_q").textContent = fmt(q, 1);
+  if (Math.abs(tActual - ultimoPanel) < 1e-6 && !corriendo) return;
+  ultimoPanel = tActual;
+  document.getElementById("reloj").textContent = fmt(tActual, 1);
+  const fi = i / IMAX;
+  document.getElementById("estado").textContent = i <= 0 ? (tActual > 0 ? (q > QMAX * 0.05 ? "Pasó la lluvia; el agua sigue llegando al cierre" : "Cielo despejado") : "Se acerca la tormenta")
+    : fi > 0.6 ? "Aguacero intenso" : fi > 0.25 ? "Lluvia moderada" : "Lluvia débil";
+  document.getElementById("i_ahora").textContent = i > 0 ? `${fmt(i, 1)} mm/h` : "sin lluvia";
+  document.getElementById("p_acum").textContent = `${fmt(acumulado(D.hiet, tActual), 1)} mm`;
+  document.getElementById("pe_acum").textContent = `${fmt(pea, 1)} mm`;
+  document.getElementById("q_cierre").textContent = `${fmt(q, 1)} m³/s`;
+  dibujarGrafica();
+}
+
+function reconstruir() { construirTerreno(); construirLineas(); construirNubes(); }
+document.getElementById("exag").oninput = e => { EXAG = parseFloat(e.target.value); document.getElementById("exag_v").textContent = fmt(EXAG, 1); reconstruir(); ultimoPanel = -1; };
+boton.onclick = () => {
+  if (tActual >= TMAX) { tActual = 0; reiniciarParticulas(); }
+  corriendo = !corriendo; boton.textContent = corriendo ? "⏸ Pausa" : "▶ Reproducir";
+  boton.setAttribute("aria-label", corriendo ? "Pausar la tormenta" : "Reproducir la tormenta");
+};
+document.getElementById("reiniciar").onclick = () => { tActual = 0; corriendo = false; reiniciarParticulas(); boton.textContent = "▶ Reproducir"; deslizador.value = 0; ultimoPanel = -1; };
+deslizador.oninput = e => { saltarA(TMAX * e.target.value / 1000); ultimoPanel = -1; };
+document.getElementById("c_giro").onchange = e => { auto = e.target.checked; };
+window.addEventListener("resize", () => { ultimoPanel = -1; });
+reconstruir();
+requestAnimationFrame(cuadro);
+</script>
+</body></html>
