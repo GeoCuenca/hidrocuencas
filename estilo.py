@@ -167,7 +167,7 @@ CSS = """
   background: var(--hc-vidrio); border-radius: 14px; border: 1px solid var(--hc-borde);
 }
 [data-testid="stExpander"] summary:hover { color: var(--hc-corriente); }
-[data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] { padding: 0.6rem; overflow: hidden; }
+[data-testid="stVegaLiteChart"], [data-testid="stArrowVegaLiteChart"] { overflow: hidden; }
 [data-testid="stDeckGlJsonChart"] { overflow: hidden; }
 
 [data-testid="stMetric"] {
@@ -177,7 +177,8 @@ CSS = """
 [data-testid="stMetric"]::before { content: ""; position: absolute; left: 0; top: 0; right: 0; height: 2px;
   background: linear-gradient(90deg, var(--hc-corriente), transparent 80%); }
 [data-testid="stMetricLabel"] { color: var(--hc-neblina) !important; }
-[data-testid="stMetricValue"] { color: #FFFFFF; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+[data-testid="stMetricValue"] { color: #FFFFFF; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em;
+                                font-size: clamp(1.3rem, 2.1vw, 1.85rem) !important; }
 
 [data-testid="stAlert"] { border-radius: 12px; backdrop-filter: blur(10px); }
 
