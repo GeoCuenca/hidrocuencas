@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <style>
+  @import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@600&family=Manrope:wght@400;600;700&display=swap');
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: "Source Sans Pro", "Segoe UI", system-ui, sans-serif; color: #12302f; background: transparent; }
-  #app { border-radius: 12px; overflow: hidden; background: #0d1b22; border: 1px solid #1d3540; }
+  body { margin: 0; font-family: "Manrope", "Segoe UI", system-ui, sans-serif; color: #E4F2F5; background: transparent; }
+  #app { border-radius: 18px; overflow: hidden; background: #06141B; border: 1px solid rgba(56,211,227,.18); }
   #fila { display: flex; flex-wrap: wrap; }
   #escena { position: relative; flex: 1 1 600px; min-width: 300px; height: 600px; overflow: hidden; touch-action: none; cursor: grab; }
   #escena:active { cursor: grabbing; }
   #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #titulo { position: absolute; left: 14px; top: 12px; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.55); pointer-events: none; }
-  #titulo h3 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+  #titulo h3 { margin: 0; font-family: "Unbounded", "Manrope", sans-serif; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
   #titulo p { margin: 2px 0 0; font-size: 13px; opacity: .9; }
   #reloj_gr { position: absolute; left: 14px; bottom: 14px; color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none; }
   #reloj_gr b { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
@@ -17,40 +18,42 @@
   #reloj_gr div { font-size: 14px; margin-top: 4px; }
   #etiqueta { position: absolute; transform: translate(-50%, -130%); background: rgba(10,25,32,.82); color: #fff; padding: 4px 9px;
               border-radius: 7px; font-size: 13px; white-space: nowrap; pointer-events: none; border: 1px solid rgba(255,255,255,.25); }
-  #etiqueta b { color: #7fd3ff; font-size: 15px; }
+  #etiqueta b { color: #38D3E3; font-size: 15px; }
   #pueblos div { position: absolute; transform: translate(-50%, -50%); color: #3b2508; font-size: 12px; font-weight: 700;
                  white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; }
   #pueblos div.cabecera { font-size: 15px; letter-spacing: .02em; }
   #pueblos div small { display: block; font-size: 10px; font-weight: 600; text-align: center; opacity: .8; }
   #l_urb[hidden] { display: none; }
-  #capas { position: absolute; right: 12px; bottom: 36px; background: rgba(10,25,32,.72); color: #e8f1f3; border-radius: 9px;
+  #capas { position: absolute; right: 12px; bottom: 36px; background: rgba(6,20,27,.72); color: #e8f1f3; border-radius: 12px;
+           border: 1px solid rgba(56,211,227,.2); backdrop-filter: blur(8px);
            padding: 8px 11px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
   #capas label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   #ayuda { position: absolute; right: 12px; bottom: 12px; color: rgba(255,255,255,.75); font-size: 12px; pointer-events: none; text-shadow: 0 1px 4px #000; }
   #sin_webgl { display: none; position: absolute; inset: 0; color: #fff; padding: 30px; font-size: 15px; }
-  #panel { flex: 0 1 320px; min-width: 270px; padding: 14px 16px 10px; background: #f4f8f7; }
-  .dato { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #e1eae8; font-size: 14px; }
-  .dato b { font-size: 17px; color: #0f3b3f; font-variant-numeric: tabular-nums; }
-  #q_cierre { font-size: 20px !important; color: #1f5fa8 !important; white-space: nowrap; }
+  #panel { flex: 0 1 320px; min-width: 270px; padding: 14px 16px 10px; background: #0C2230; border-left: 1px solid rgba(56,211,227,.14); }
+  .dato { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px solid rgba(56,211,227,.12); font-size: 14px; color: #93B3BD; }
+  .dato b { font-size: 17px; color: #FFFFFF; font-variant-numeric: tabular-nums; }
+  #q_cierre { font-size: 20px !important; color: #38D3E3 !important; white-space: nowrap; }
   .dato b { white-space: nowrap; }
   #graf { width: 100%; height: 200px; margin-top: 10px; display: block; }
-  #leyenda { margin-top: 8px; font-size: 12px; color: #3f5d5b; line-height: 1.35; }
+  #leyenda { margin-top: 8px; font-size: 12px; color: #93B3BD; line-height: 1.4; }
   #barra { height: 10px; border-radius: 5px; margin: 4px 0 2px; background: linear-gradient(90deg, #c6e6f2, #6baed6, #2171b5, #6a3d9a, #e31a1c); }
   .extremos { display: flex; justify-content: space-between; }
   .punto { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
-  #controles { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #ffffff; flex-wrap: wrap; border-top: 1px solid #dbe5e3; }
-  #play { background: #0f3b3f; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font-size: 15px; font-weight: 600; cursor: pointer; min-width: 122px; }
-  #play:hover { background: #1b5a5f; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }
-  #reiniciar { background: #fff; color: #0f3b3f; border: 1px solid #0f3b3f; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; }
-  #t { flex: 1 1 220px; accent-color: #0f3b3f; }
+  #controles { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: #0A1C27; flex-wrap: wrap; border-top: 1px solid rgba(56,211,227,.14); color: #C9DEE4; }
+  #play { background: linear-gradient(180deg, #5BE0EC, #2BBFD1); color: #04212A; border: 0; border-radius: 10px; padding: 9px 18px; font-size: 15px; font-weight: 700; cursor: pointer; min-width: 122px; font-family: inherit; }
+  #play:hover { filter: brightness(1.08); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #F2B544; outline-offset: 2px; }
+  #reiniciar { background: transparent; color: #E4F2F5; border: 1px solid rgba(56,211,227,.3); border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer; font-family: inherit; }
+  #t { flex: 1 1 220px; accent-color: #38D3E3; }
   #controles label { font-size: 14px; display: flex; align-items: center; gap: 6px; }
-  #vel { padding: 5px; border-radius: 6px; border: 1px solid #b9cbc8; font-size: 14px; }
-  #exag { width: 90px; accent-color: #0f3b3f; }
-  #nota { font-size: 11.5px; color: #5d7876; padding: 0 14px 10px; background: #fff; }
+  #vel { padding: 5px; border-radius: 8px; border: 1px solid rgba(56,211,227,.3); font-size: 14px; background: #0C2230; color: #E4F2F5; font-family: inherit; }
+  #exag { width: 90px; accent-color: #38D3E3; }
+  #nota { font-size: 11.5px; color: #7F9EA8; padding: 0 14px 12px; background: #0A1C27; line-height: 1.45; }
   #capas label { padding: 3px 2px; user-select: none; }
   #capas input { width: 16px; height: 16px; accent-color: #33b4ff; cursor: pointer; }
-  #completa { background: #fff; color: #0f3b3f; border: 1px solid #0f3b3f; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; margin-left: auto; }
+  #completa { background: transparent; color: #E4F2F5; border: 1px solid rgba(56,211,227,.3); border-radius: 10px; padding: 8px 12px; font-size: 14px; cursor: pointer; margin-left: auto; font-family: inherit; }
+  #reiniciar:hover, #completa:hover { border-color: #38D3E3; }
   #app:fullscreen, body.ventana #app { width: 100vw; height: 100vh; display: flex; flex-direction: column; border-radius: 0; border: 0; }
   #app:fullscreen #fila, body.ventana #fila { flex: 1; min-height: 0; flex-wrap: nowrap; }
   #app:fullscreen #escena, body.ventana #escena { height: auto; flex: 1 1 auto; }
@@ -491,20 +494,20 @@ function dibujarGrafica() {
   const x = t => izq + (Wg - izq - der) * t / TMAX, pMax = Math.max(...D.hiet);
   D.hiet.forEach((p, j) => {
     const x0 = x(j * DT), x1 = x((j + 1) * DT), pas = j * DT < tActual;
-    g2.fillStyle = pas ? "#7fb3d5" : "#d7e6ef"; g2.fillRect(x0, arriba, Math.max(1, x1 - x0 - 0.5), hL * p / pMax);
-    g2.fillStyle = pas ? "#1b4f72" : "#b9c9d3"; g2.fillRect(x0, arriba, Math.max(1, x1 - x0 - 0.5), hL * D.pe[j] / pMax);
+    g2.fillStyle = pas ? "#4F7C8E" : "#1B3442"; g2.fillRect(x0, arriba, Math.max(1, x1 - x0 - 0.5), hL * p / pMax);
+    g2.fillStyle = pas ? "#38D3E3" : "#24475A"; g2.fillRect(x0, arriba, Math.max(1, x1 - x0 - 0.5), hL * D.pe[j] / pMax);
   });
   const y0 = arriba + hL + sep, hQ = Hg - y0 - abajo, y = q => y0 + hQ - hQ * q / (QMAX * 1.08);
-  g2.strokeStyle = "#c3d0ce"; g2.setLineDash([4, 3]); g2.lineWidth = 1.2; g2.beginPath();
+  g2.strokeStyle = "#3A5866"; g2.setLineDash([4, 3]); g2.lineWidth = 1.2; g2.beginPath();
   T.forEach((t, j) => j ? g2.lineTo(x(t), y(D.q_cierre[j])) : g2.moveTo(x(t), y(D.q_cierre[j]))); g2.stroke(); g2.setLineDash([]);
   const qa = interp(D.q_cierre, tActual);
   g2.beginPath(); g2.moveTo(x(0), y(0));
   for (let j = 0; j < NT && T[j] <= tActual; j++) g2.lineTo(x(T[j]), y(D.q_cierre[j]));
-  g2.lineTo(x(tActual), y(qa)); g2.lineTo(x(tActual), y(0)); g2.closePath(); g2.fillStyle = "rgba(31,95,168,0.22)"; g2.fill();
+  g2.lineTo(x(tActual), y(qa)); g2.lineTo(x(tActual), y(0)); g2.closePath(); g2.fillStyle = "rgba(56,211,227,0.18)"; g2.fill();
   g2.beginPath(); for (let j = 0; j < NT && T[j] <= tActual; j++) j ? g2.lineTo(x(T[j]), y(D.q_cierre[j])) : g2.moveTo(x(T[j]), y(D.q_cierre[j]));
-  g2.lineTo(x(tActual), y(qa)); g2.strokeStyle = "#1f5fa8"; g2.lineWidth = 2.2; g2.stroke();
-  g2.strokeStyle = "#d35400"; g2.lineWidth = 1.5; g2.beginPath(); g2.moveTo(x(tActual), arriba); g2.lineTo(x(tActual), y0 + hQ); g2.stroke();
-  g2.fillStyle = "#5d7876"; g2.font = "11px system-ui, sans-serif";
+  g2.lineTo(x(tActual), y(qa)); g2.strokeStyle = "#38D3E3"; g2.lineWidth = 2.2; g2.stroke();
+  g2.strokeStyle = "#F2B544"; g2.lineWidth = 1.5; g2.beginPath(); g2.moveTo(x(tActual), arriba); g2.lineTo(x(tActual), y0 + hQ); g2.stroke();
+  g2.fillStyle = "#93B3BD"; g2.font = "11px Manrope, system-ui, sans-serif";
   g2.fillText("lluvia", 0, arriba + 10); g2.fillText(fmt(QMAX, 0), 0, y(QMAX) + 4); g2.fillText("m³/s", 0, y0 + hQ * 0.55);
   const paso = TMAX > 24 ? 6 : TMAX > 12 ? 3 : TMAX > 6 ? 2 : 1;
   for (let h = 0; h <= TMAX; h += paso) g2.fillText(h + " h", x(h) - 8, Hg - 4);
