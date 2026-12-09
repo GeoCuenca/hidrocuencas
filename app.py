@@ -228,7 +228,7 @@ TIPOS_LUGAR = {"river": "Río", "stream": "Quebrada o arroyo", "canal": "Canal",
 
 
 @st.cache_data(show_spinner=False, ttl=30 * 24 * 3600)
-def listado_dane_cache(version=2):
+def listado_dane_cache(version=3):
     """Cabeceras municipales y centros poblados de Colombia (DANE, DIVIPOLA / MGN 2025)."""
     return geocodificar.listado_dane()
 
