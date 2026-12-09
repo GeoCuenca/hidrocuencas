@@ -287,21 +287,31 @@ const mPos = new Float32Array(nMz * 3), mCol = new Float32Array(nMz * 4);
 const bMPos = nMz ? buf(mPos, null, true) : null, bMCol = nMz ? buf(mCol, null, true) : null;
 function construirManzanas() {
   if (!nMz) return;
-  const alto = ESC * 0.0014, sol = [0.45, 0.35], ls = Math.hypot(sol[0], sol[1]);
+  // cada manzana es una losa delgada que sigue el relieve (techo = terreno + «alto» en cada vértice);
+  // el sombreado sale de la orientación de cada cara frente al sol, como en el terreno
+  const alto = ESC * 0.0008, sol = [0.45, 0.8, 0.35], ls = Math.hypot(...sol);
   let o = 0;
   const v = (x, y, z, c) => { mPos[o * 3] = x; mPos[o * 3 + 1] = y; mPos[o * 3 + 2] = z; mCol.set(c, o * 4); o++; };
   URB.mz.forEach((r, k) => {
-    const n = r.length / 2, xs = [], zs = [], hs = []; let top = -1e9;
-    for (let i = 0; i < n; i++) { const h = wy(hRaw(r[2 * i], r[2 * i + 1])); xs.push(wx(r[2 * i])); zs.push(wz(r[2 * i + 1])); hs.push(h); if (h > top) top = h; }
-    top += alto;
-    const techo = [0.93, 0.9, 0.84, 1];
-    mzTri[k].forEach(i => v(xs[i], top, zs[i], techo));
+    const n = r.length / 2, xs = [], zs = [], hs = [];
+    for (let i = 0; i < n; i++) { xs.push(wx(r[2 * i])); zs.push(wz(r[2 * i + 1])); hs.push(wy(hRaw(r[2 * i], r[2 * i + 1]))); }
+    const tono = 0.94 + 0.06 * Math.sin(k * 12.9898) ;  // leve variación entre manzanas para distinguirlas
+    const t = mzTri[k];
+    for (let q = 0; q < t.length; q += 3) {
+      const [a, b, c] = [t[q], t[q + 1], t[q + 2]];
+      const ux = xs[b] - xs[a], uy = hs[b] - hs[a], uz = zs[b] - zs[a], wx_ = xs[c] - xs[a], wy_ = hs[c] - hs[a], wz_ = zs[c] - zs[a];
+      let nx = uy * wz_ - uz * wy_, ny = uz * wx_ - ux * wz_, nz = ux * wy_ - uy * wx_; const ln = Math.hypot(nx, ny, nz) || 1;
+      if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+      const luz = (0.5 + 0.55 * Math.max(0, (nx * sol[0] + ny * sol[1] + nz * sol[2]) / (ln * ls))) * tono;
+      const col = [0.95 * luz, 0.92 * luz, 0.86 * luz, 1];
+      v(xs[a], hs[a] + alto, zs[a], col); v(xs[b], hs[b] + alto, zs[b], col); v(xs[c], hs[c] + alto, zs[c], col);
+    }
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, ex = xs[j] - xs[i], ez = zs[j] - zs[i], l = Math.hypot(ex, ez) || 1;
-      const luz = 0.62 + 0.3 * Math.abs((ez * sol[0] - ex * sol[1]) / (l * ls));
-      const c = [0.82 * luz, 0.77 * luz, 0.69 * luz, 1], b0 = hs[i] - alto * 0.4, b1 = hs[j] - alto * 0.4;
-      v(xs[i], b0, zs[i], c); v(xs[j], b1, zs[j], c); v(xs[j], top, zs[j], c);
-      v(xs[i], b0, zs[i], c); v(xs[j], top, zs[j], c); v(xs[i], top, zs[i], c);
+      const luz = 0.5 + 0.4 * Math.max(0, (ez * sol[0] - ex * sol[2]) / (l * Math.hypot(sol[0], sol[2])));
+      const c = [0.72 * luz, 0.68 * luz, 0.62 * luz, 1], b0 = hs[i] - alto, b1 = hs[j] - alto;
+      v(xs[i], b0, zs[i], c); v(xs[j], b1, zs[j], c); v(xs[j], hs[j] + alto, zs[j], c);
+      v(xs[i], b0, zs[i], c); v(xs[j], hs[j] + alto, zs[j], c); v(xs[i], hs[i] + alto, zs[i], c);
     }
   });
   gl.bindBuffer(gl.ARRAY_BUFFER, bMPos); gl.bufferData(gl.ARRAY_BUFFER, mPos, gl.DYNAMIC_DRAW);
@@ -597,7 +607,7 @@ function cuadro(ts) {
   const et = document.getElementById("etiqueta");
   if (cw2 > 0) { et.style.display = "block"; et.style.left = ((cx / cw2 + 1) / 2 * cw) + "px"; et.style.top = ((1 - cy / cw2) / 2 * ch) + "px"; } else et.style.display = "none";
   if (URB) (URB.zonas || []).forEach(z => {
-    const p = punto(z.c[0], z.c[1], ESC * 0.02);
+    const p = punto(z.c[0], z.c[1], ESC * 0.045);
     const zx = MVP[0] * p[0] + MVP[4] * p[1] + MVP[8] * p[2] + MVP[12], zy = MVP[1] * p[0] + MVP[5] * p[1] + MVP[9] * p[2] + MVP[13], zw = MVP[3] * p[0] + MVP[7] * p[1] + MVP[11] * p[2] + MVP[15];
     const sx = (zx / zw + 1) / 2 * cw, sy = (1 - zy / zw) / 2 * ch;
     if (verUrb && zw > 0 && sx > -40 && sx < cw + 40 && sy > -20 && sy < ch + 20) { z.el.style.display = "block"; z.el.style.left = sx + "px"; z.el.style.top = sy + "px"; }
