@@ -335,3 +335,106 @@ REFERENCIAS = [
     "Huffman, G. J. et al. (2019). GPM IMERG Final Precipitation L3, V07. NASA GES DISC. "
     "https://gpm.nasa.gov/data/imerg",
 ]
+
+
+# ---------------------------------------------------------------
+# 6. SIMULACIÓN SOBRE LA RED DE DRENAJE (para la animación en el mapa)
+# ---------------------------------------------------------------
+def red_simulacion(red, umbral_km2=0.5, largo_pieza_km=0.6):
+    """Divide la red de drenaje en piezas cortas. Para cada pieza guarda su orden de Strahler, el área que drena
+    y la longitud del cauce más largo aguas arriba (en su extremo de aguas abajo).
+    «red» es el diccionario «_red» de la delimitación (celdas en orden de aguas arriba hacia aguas abajo)."""
+    cel, rec, area, paso = red["celdas"], red["receptor"], red["area_km2"], red["paso_m"]
+    cols, salida = red["cols"], red["salida"]
+    es_cauce = area >= umbral_km2
+    ids = cel[es_cauce]
+    if ids.size == 0:
+        return {"piezas": [], "largo_max_km": 0.0}
+    receptores, pasos, areas = rec[es_cauce], paso[es_cauce] / 1000.0, area[es_cauce]
+    pos = {int(i): k for k, i in enumerate(ids.tolist())}
+    n = ids.size
+    orden = np.zeros(n, dtype=np.int16)
+    max_in = np.zeros(n, dtype=np.int16)
+    cnt_max = np.zeros(n, dtype=np.int16)
+    sig = np.full(n, -1, dtype=np.int64)
+    arriba = np.zeros(n)  # longitud del cauce más largo que llega a cada celda (km)
+    for k in range(n):
+        o = 1 if max_in[k] == 0 else (max_in[k] + 1 if cnt_max[k] >= 2 else max_in[k])
+        orden[k] = o
+        if int(ids[k]) == salida:
+            continue
+        j = pos.get(int(receptores[k]), -1)
+        sig[k] = j
+        if j >= 0:
+            arriba[j] = max(arriba[j], arriba[k] + pasos[k])
+            if o > max_in[j]:
+                max_in[j], cnt_max[j] = o, 1
+            elif o == max_in[j]:
+                cnt_max[j] += 1
+    mismo = np.zeros(n, dtype=np.int16)
+    for k in range(n):
+        if sig[k] >= 0 and orden[sig[k]] == orden[k]:
+            mismo[sig[k]] += 1
+    inicio = mismo == 0
+
+    def coord(k):
+        i = int(ids[k])
+        return [round(float(red["lat_norte"] - (i // cols + 0.5) * red["res_lat"]), 5),
+                round(float(red["lon_oeste"] + (i % cols + 0.5) * red["res_lon"]), 5)]
+
+    piezas = []
+    for k in np.nonzero(inicio)[0].tolist():
+        camino, o, a = [k], int(orden[k]), k
+        while sig[a] >= 0 and orden[sig[a]] == o and not inicio[sig[a]]:
+            a = int(sig[a])
+            camino.append(a)
+        fin = int(sig[a])
+        actual, largo = [camino[0]], 0.0
+        for c in camino[1:]:
+            actual.append(c)
+            largo += pasos[c]
+            if largo >= largo_pieza_km:
+                piezas.append((actual, o, c))
+                actual, largo = [c], 0.0
+        propio = actual[-1]
+        if fin >= 0:
+            actual.append(fin)  # se une al cauce receptor para que la red quede continua
+        if len(actual) >= 2:
+            piezas.append((actual, o, propio))
+    salida_k = pos.get(int(salida), int(np.argmax(areas)))
+    resultado = []
+    for camino, o, propio in piezas:
+        puntos = camino[::2] + ([camino[-1]] if (len(camino) - 1) % 2 else [])
+        resultado.append({"orden": o, "coords": [coord(p) for p in puntos],
+                          "area_km2": float(areas[propio]), "arriba_km": float(arriba[propio] + pasos[propio])})
+    return {"piezas": resultado, "largo_max_km": float(arriba[salida_k]), "area_salida_km2": float(areas[salida_k]),
+            "orden_max": int(orden.max())}
+
+
+def simular_red(red_sim, sim, area_cuenca_km2, tc_h, caudal_base=0.0):
+    """Hidrograma en cada pieza de la red con el mismo método del punto de cierre (NRCS), usando el área que drena
+    cada pieza y su propio tiempo de concentración. Se supone lluvia uniforme y una velocidad media de viaje
+    constante v = L / Tc, con L el cauce más largo de la cuenca; así Tc_pieza = L_pieza / v y en el punto de cierre
+    se recupera exactamente el Tc y el hidrograma de la simulación principal.
+    Devuelve, por pieza, el caudal en cada instante de sim["t_h"] (m³/s), la velocidad v (km/h) y el área
+    drenada de cada pieza ajustada al área de la cuenca (km²)."""
+    dt_h = sim["t_h"][1] - sim["t_h"][0]
+    n_t = len(sim["t_h"])
+    pe = np.asarray(sim["pe"])
+    L = max(red_sim["largo_max_km"], 1e-6)
+    v = L / tc_h  # km/h
+    escala = area_cuenca_km2 / max(red_sim["area_salida_km2"], 1e-6)
+    cache_hu = {}
+    caudales, areas = [], []
+    for p in red_sim["piezas"]:
+        tc_p = max(min(p["arriba_km"], L) / v, 0.05)
+        clave = round(tc_p, 2)
+        if clave not in cache_hu:
+            hu, _ = hidrograma_unitario(1.0, clave, dt_h)
+            cache_hu[clave] = np.convolve(pe, hu)
+        a = min(p["area_km2"] * escala, area_cuenca_km2)
+        areas.append(a)
+        q = np.concatenate([[0.0], cache_hu[clave] * a])
+        q = np.pad(q, (0, max(0, n_t - len(q))))[:n_t] + caudal_base * a / area_cuenca_km2
+        caudales.append(q)
+    return caudales, v, areas
