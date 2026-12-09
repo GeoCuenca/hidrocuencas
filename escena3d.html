@@ -356,7 +356,7 @@ function construirNubes() {
 }
 
 // ---------- cámara ----------
-let giro = -0.75, incl = 0.68, dist = ESC * 1.6, auto = true;
+let giro = -0.75, incl = 0.68, dist = ESC * 1.25, auto = true;
 const objetivo = [0, wy((D.hmin + D.hmax) / 2) * 0.6, 0];
 function perspectiva(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2); return [t / asp,0,0,0, 0,t,0,0, 0,0,(f + n) / (n - f),-1, 0,0,2 * f * n / (n - f),0]; }
 function mirar(e, c) {
