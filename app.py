@@ -1037,6 +1037,17 @@ def variabilidad_power_cache(lat, lon):
     return df, url
 
 
+@st.cache_data(show_spinner=False, ttl=7 * 24 * 3600)
+def imerg_mensual_cache(celdas, fin):
+    """Lluvia diaria IMERG promediada sobre las celdas y sumada por mes."""
+    series, urls = [], []
+    for la, lo in celdas:
+        s, u = hidrologia.serie_diaria(la, lo, fin)
+        series.append(s)
+        urls.append(u)
+    return variabilidad.precipitacion_mensual(hidrologia.promedio_areal(series)), urls
+
+
 @st.cache_data(show_spinner=False, ttl=24 * 3600)
 def oni_cache():
     return variabilidad.oni()
@@ -1142,6 +1153,21 @@ def seccion_variabilidad(cuenca, punto):
     except Exception as e:
         st.error(f"No se pudo consultar la serie mensual de NASA POWER en este momento: {e}")
         return
+    res = resultado_automatico(cuenca, mostrar_errores=False)
+    if res:
+        celdas, _ = hidrologia.celdas_imerg(res["contorno"])
+        donde = f"promedio de {len(celdas)} celda(s) IMERG de 0,1° dentro de la cuenca"
+    else:
+        celdas = [(round(math.floor(punto[0] * 10) / 10 + 0.05, 2), round(math.floor(punto[1] * 10) / 10 + 0.05, 2))]
+        donde = "celda IMERG de 0,1° del punto de cierre (la cuenca aún no está delimitada)"
+    urls_imerg = []
+    try:
+        with st.spinner("Consultando la lluvia diaria de NASA GPM IMERG…"):
+            precip, urls_imerg = imerg_mensual_cache(tuple(celdas), f"{pd.Timestamp.today().year - 1}1231")
+        mensual = variabilidad.unir_precipitacion(mensual, precip)
+    except Exception as e:
+        mensual = mensual.assign(**{"Precipitación (mm)": None})
+        st.warning(f"No se pudo consultar NASA GPM IMERG ({e}); la pestaña de precipitación queda sin datos.")
     serie = variabilidad.anual(mensual)
     fases, aviso_oni = {}, None
     try:
@@ -1156,6 +1182,8 @@ def seccion_variabilidad(cuenca, punto):
         col, u, dec = cfg["columna"], cfg["unidad"], cfg["decimales"]
         datos = serie[["anio", col]].dropna()
         norm, n_norm = variabilidad.normal(serie, col)
+        rango_n = variabilidad.anios_normal(serie, col)
+        etiqueta_n = f"Normal {rango_n[0]}–{rango_n[1]}" if rango_n else "Normal"
         normales[var] = norm
         if datos.empty or norm is None:
             with pest:
@@ -1170,7 +1198,9 @@ def seccion_variabilidad(cuenca, punto):
         maxi, mini = datos.loc[datos[col].idxmax()], datos.loc[datos[col].idxmin()]
         with pest:
             m1, m2, m3, m4 = st.columns(4)
-            m1.metric("Normal 1991–2020", f"{fmt(norm)} {u}", help=f"Promedio de {n_norm} años completos.")
+            m1.metric(etiqueta_n, f"{fmt(norm)} {u}",
+                      help=f"Promedio de los {n_norm} años completos con dato dentro del periodo de referencia "
+                           "1991–2020 de la OMM.")
             m2.metric("Variabilidad (CV)", f"{100 * desv / norm:.1f} %".replace(".", ","),
                       help=f"Coeficiente de variación = desviación estándar ({fmt(desv)} {u}) / media.")
             if tend:
@@ -1182,7 +1212,7 @@ def seccion_variabilidad(cuenca, punto):
                           delta_color="off",
                           help="Prueba de tendencia de Mann-Kendall, bilateral, α = 0,05.")
             st.altair_chart(grafica_variabilidad(serie, var, norm, tend, fases), use_container_width=True)
-            st.caption(f"Barras: diferencia entre cada año y la normal 1991–2020. Línea clara: media móvil de 5 años. "
+            st.caption(f"Barras: diferencia entre cada año y la {etiqueta_n.lower()}. Línea clara: media móvil de 5 años. "
                        f"Línea punteada: tendencia de Sen. Año más alto: {int(maxi['anio'])} ({fmt(maxi[col])} {u}); "
                        f"año más bajo: {int(mini['anio'])} ({fmt(mini[col])} {u}).")
             if var in resumen and resumen[var]:
@@ -1205,20 +1235,26 @@ def seccion_variabilidad(cuenca, punto):
                                "prueba estadística de causa.")
             with st.expander("Mapa de calor mensual: qué meses fueron más o menos de lo normal"):
                 st.altair_chart(mapa_calor_variabilidad(mensual, var), use_container_width=True)
-                st.caption("Cada casilla compara un mes con el promedio de ese mismo mes en 1991–2020.")
+                st.caption("Cada casilla compara un mes con el promedio de ese mismo mes en los años de 1991–2020 "
+                           "con dato.")
 
     if aviso_oni:
         st.caption(aviso_oni)
     anios = serie.dropna(subset=["Temperatura (°C)"])["anio"]
-    st.caption(f"Datos: [NASA POWER, serie mensual {int(anios.min())}–{int(anios.max())}]({url}) en el punto "
-               f"({punto[0]:.4f}, {punto[1]:.4f}); precipitación y temperatura de MERRA-2 (≈0,5° × 0,625°) y "
+    anios_p = serie.dropna(subset=["Precipitación (mm)"])["anio"]
+    enlace_p = f"[NASA GPM IMERG]({urls_imerg[0]})" if urls_imerg else "NASA GPM IMERG"
+    st.caption(f"Precipitación: {enlace_p} diario ({donde}"
+               + (f", {int(anios_p.min())}–{int(anios_p.max())}" if len(anios_p) else "") + "), sumado por mes; "
+               "no se usa la de MERRA-2 porque en los Andes da años implausibles. "
+               f"Temperatura y radiación: [NASA POWER, serie mensual {int(anios.min())}–{int(anios.max())}]({url}) "
+               f"en el punto ({punto[0]:.4f}, {punto[1]:.4f}); temperatura de MERRA-2 (≈0,5° × 0,625°) y "
                "radiación de CERES/SRB (≈1°, desde 1984). Representan la región, no cada ladera de la cuenca. "
                f"Fases ENSO: [ONI de la NOAA CPC]({variabilidad.FUENTES['oni'][1]}): episodio cuando el ONI es "
                "≥ +0,5 °C o ≤ −0,5 °C en 5 trimestres móviles seguidos; un año se marca El Niño o La Niña si 6 meses "
                "o más caen en un episodio (criterio de GeoCuenca para resumir por año). Tendencia: pendiente de Sen y "
-               "prueba de Mann-Kendall (α = 0,05). La precipitación de MERRA-2 sale de un modelo de reanálisis: "
-               "sus tendencias pueden diferir de las medidas en tierra, así que conviene confirmarlas con estaciones "
-               "del IDEAM antes de usarlas en un informe.")
+               "prueba de Mann-Kendall (α = 0,05). Las series satelitales y de reanálisis pueden diferir de las "
+               "medidas en tierra: conviene confirmar las tendencias con estaciones del IDEAM antes de usarlas en un "
+               "informe.")
     if exportar:
         try:
             libro = exportar.libro_variabilidad(cuenca, punto, serie, mensual, normales, tendencias, fases, resumen,
