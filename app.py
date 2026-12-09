@@ -331,7 +331,7 @@ def bloque_busqueda_nueva(texto):
         cols = st.columns(2)
         for col, lug in zip(cols, lugares[i:i + 2]):
             with col:
-                with st.container(border=True, height=215):
+                with st.container(border=True, height=235):
                     estilo.tarjeta("🌊" if lug["es_rio"] else "📍", lug["nombre"],
                                    f'{lug["tipo"]} · {lug["municipio"]}, {lug["departamento"]} ({lug["pais"]})<br>'
                                    + ("Cierre al final del tramo: " if lug["es_rio"] else "Centro: ")
@@ -373,7 +373,7 @@ def pantalla_inicio():
         cols = st.columns(2) if len(grupo) == 2 else st.columns([1, 2, 1])[1:2]
         for col, c in zip(cols, grupo):
             with col:
-                with st.container(border=True, height=245):
+                with st.container(border=True, height=262):
                     estilo.tarjeta("🔎" if c.get("busqueda") else "🏞️", c["nombre"],
                                    f"{c['municipio']}, {c['departamento']} ({c['pais']})<br>"
                                    f"Autoridad ambiental: {c['autoridad_ambiental']}<br>"
@@ -402,7 +402,7 @@ ACCIONES = {"morfometria": "Ver morfometría", "clima": "Ver clima", "mapa": "Ve
 
 
 def barra_superior(cuenca, con_menu=False):
-    c1, c2, _ = st.columns([1.5, 1.7, 4], gap="small")
+    c1, c2, _ = st.columns([2.1, 2.6, 3.3], gap="small")
     c1.button("← Todas las cuencas", on_click=ir, type="tertiary")
     if con_menu:
         c2.button(f"← Menú de {cuenca['municipio']}", on_click=ir, args=(cuenca["id"],), type="tertiary")
@@ -432,7 +432,7 @@ def pantalla_menu(cuenca):
         for col, clave in zip(cols, claves[i:i + por_fila]):
             icono, titulo, texto = SECCIONES[clave]
             with col:
-                with st.container(border=True, height=225):
+                with st.container(border=True, height=252):
                     estilo.tarjeta(icono, titulo, texto)
                     st.button(ACCIONES[clave], key=f"sec_{clave}", on_click=ir, args=(cuenca["id"], clave),
                               type="primary", use_container_width=True)
