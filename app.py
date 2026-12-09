@@ -1076,7 +1076,7 @@ def grafica_variabilidad(serie, var, norm, tend, fases):
         tips.insert(3, alt.Tooltip("pct:Q", title="% de la normal", format=".0f"))
     barras = alt.Chart(d).mark_bar(cornerRadius=2).encode(
         x=alt.X("x0:Q", scale=x_esc, axis=eje_x, title=None), x2="x1:Q",
-        y=alt.Y("anomalia:Q", title=f"Anomalía ({u})"),
+        y=alt.Y("anomalia:Q", title=f"Anomalía ({u})"), y2=alt.datum(0),
         color=alt.Color("signo:N", scale=alt.Scale(domain=["Por encima de la normal", "Por debajo de la normal"],
                                                    range=COLORES_VAR[var]),
                         legend=alt.Legend(title=None, orient="bottom", direction="horizontal")),
@@ -1214,7 +1214,9 @@ def seccion_variabilidad(cuenca, punto):
                f"Fases ENSO: [ONI de la NOAA CPC]({variabilidad.FUENTES['oni'][1]}): episodio cuando el ONI es "
                "≥ +0,5 °C o ≤ −0,5 °C en 5 trimestres móviles seguidos; un año se marca El Niño o La Niña si 6 meses "
                "o más caen en un episodio (criterio de GeoCuenca para resumir por año). Tendencia: pendiente de Sen y "
-               "prueba de Mann-Kendall (α = 0,05).")
+               "prueba de Mann-Kendall (α = 0,05). La precipitación de MERRA-2 sale de un modelo de reanálisis: "
+               "sus tendencias pueden diferir de las medidas en tierra, así que conviene confirmarlas con estaciones "
+               "del IDEAM antes de usarlas en un informe.")
     if exportar:
         try:
             libro = exportar.libro_variabilidad(cuenca, punto, serie, mensual, normales, tendencias, fases, resumen,
