@@ -16,6 +16,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -28,6 +29,7 @@ import estilo
 import hidrologia
 import escena3d
 import coberturas
+import urbano
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -35,7 +37,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -1029,7 +1031,7 @@ def seccion_mapa(cuenca):
     import pydeck as pdk
     u = cuenca["ubicacion"]
     res = resultado_automatico(cuenca, mostrar_errores=False)
-    capas = []
+    capas, urb = [], None
     if res:
         poligono = [[lon, lat] for lat, lon in res["contorno"]]
         capas.append(pdk.Layer("PolygonLayer", data=[{"polygon": poligono}], get_polygon="polygon",
@@ -1043,6 +1045,31 @@ def seccion_mapa(cuenca):
         centro_lat, centro_lon = (max(lats) + min(lats)) / 2, (max(lons) + min(lons)) / 2
         extension = max(max(lats) - min(lats), max(lons) - min(lons), 0.005)
         zoom = max(8.0, min(15.0, math.log2(360 / extension) - 1.3))
+        margen = 0.1 * extension
+        caja = (round(min(lons) - margen, 4), round(min(lats) - margen, 4),
+                round(max(lons) + margen, 4), round(max(lats) + margen, 4))
+        try:
+            urb = urbano_mapa_cache(caja, "colombia" in str(cuenca.get("pais", "")).lower())
+        except Exception:
+            urb = None
+        if urb and urb["manzanas"]:
+            capas.append(pdk.Layer("PolygonLayer", data=[{"polygon": a} for a in urb["manzanas"]],
+                                   get_polygon="polygon", get_fill_color=[120, 112, 104, 150],
+                                   get_line_color=[90, 84, 78], line_width_min_pixels=0.5, stroked=True, filled=True))
+        if urb and urb["zonas"]:
+            capas.insert(0, pdk.Layer("PolygonLayer", data=[{"polygon": a, "nombre": z["nombre"]}
+                                                            for z in urb["zonas"] for a in z["anillos"]],
+                                      get_polygon="polygon", get_fill_color=[245, 158, 11, 45],
+                                      get_line_color=[180, 83, 9], line_width_min_pixels=1.5, stroked=True,
+                                      filled=True))
+            etiquetas = []
+            for z in urb["zonas"]:
+                cx, cy, _ = max((urbano.centroide(a) for a in z["anillos"]), key=lambda c: c[2])
+                etiquetas.append({"lon": cx, "lat": cy, "texto": z["nombre"]})
+            capas.append(pdk.Layer("TextLayer", data=etiquetas, get_position="[lon, lat]", get_text="texto",
+                                   get_size=15, get_color=[120, 53, 15], get_text_anchor="'middle'",
+                                   get_alignment_baseline="'center'", font_weight=700,
+                                   outline_width=3, outline_color=[255, 255, 255], font_settings={"sdf": True}))
     else:
         lat_c, lon_c = u["lat"], u["lon"]
         centro_lat, centro_lon, zoom = lat_c, lon_c, 11
@@ -1057,6 +1084,11 @@ def seccion_mapa(cuenca):
     if res:
         st.caption("🟦 Límite de la cuenca y 🔵 cauce principal, delimitados automáticamente sobre el Copernicus "
                    "DEM GLO-30. 🔴 Punto de cierre.")
+        if urb and urb["zonas"]:
+            st.caption("🟧 Zonas urbanas (cabeceras municipales y centros poblados) con su plano de manzanas: "
+                       f"[{urbano.FUENTES['dane'][0]}]({urbano.FUENTES['dane'][1]}).")
+        for aviso in (urb or {}).get("avisos", []):
+            st.caption(aviso)
     else:
         st.caption(u["nota"])
         st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
@@ -1301,13 +1333,30 @@ def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colom
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
-def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km):
-    """Red de drenaje en piezas y datos del relieve para la escena 3D (vuelve a leer la misma ventana del DEM)."""
+def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km, en_colombia=True,
+                 version=2):
+    """Red de drenaje en piezas, datos del relieve y zona urbana para la escena 3D (vuelve a leer la misma ventana
+    del DEM). «version» se cambia cuando cambian los datos de la escena."""
     res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
     red_sim = hidrologia.red_simulacion(res["_red"], umbral_km2, largo_pieza_km)
     dem, lat_n, lon_o, res_lat, res_lon, _ = delineacion.descargar_dem(lat, lon, res["radio_grados"])
     escena = escena3d.datos_escena(res, dem, lat_n, lon_o, res_lat, res_lon, red_sim, umbral_km2)
+    try:
+        escena["urb"] = urbano.para_escena(escena, en_colombia)
+    except Exception as e:
+        escena["urb"] = {"vacia": True, "fuentes": [], "avisos": [f"No se pudo consultar la zona urbana: {e}"]}
     return red_sim, escena
+
+
+@st.cache_data(show_spinner=False, max_entries=20, ttl=30 * 24 * 3600)
+def urbano_mapa_cache(caja, en_colombia):
+    """Zonas urbanas y manzanas (en longitud y latitud) para el mapa de ubicación."""
+    o, s, e, n = caja
+    lon = np.linspace(o, e, 200)
+    lat = np.linspace(n, s, 200)
+    u = urbano.consultar({"lon": lon, "lat": lat, "caja": caja}, en_colombia)
+    zonas = [{"nombre": z["nombre"], "clase": z["clase"], "anillos": z["anillos"]} for z in u["zonas"]]
+    return {"zonas": zonas, "manzanas": u["manzanas"], "fuentes": u["fuentes"], "avisos": u["avisos"]}
 
 
 def leer_valores_estacion(texto):
@@ -1678,7 +1727,8 @@ def seccion_lluvia(cuenca):
                     with st.spinner("Preparando el relieve, la red de drenaje y las trayectorias del agua…"):
                         red_sim, escena = escena_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca),
                                                        area_objetivo(cuenca), radio_maximo(cuenca), umbral_sim,
-                                                       largo_pieza)
+                                                       largo_pieza,
+                                                       "colombia" in str(cuenca.get("pais", "")).lower())
                 except Exception as e:
                     red_sim = escena = None
                     st.warning(f"No se pudo preparar la escena 3D en este momento: {e}")
@@ -1692,6 +1742,13 @@ def seccion_lluvia(cuenca):
                             "tramo con el método del NRCS (área drenada y Tc propios); en el punto de cierre coincide "
                             "con el hidrograma de arriba. Las nubes, los rayos y la exageración del relieve son solo "
                             "visuales. Simulación hidrológica simplificada: no resuelve la hidráulica del cauce.")
+                    urb = escena.get("urb") or {}
+                    if urb.get("fuentes") and not urb.get("vacia"):
+                        nota += (" Zona urbana: " + "; ".join(urb["fuentes"]) + "."
+                                 + (" Las manzanas se levantan un poco sobre el relieve solo para que se vean: esa "
+                                    "altura no es la de las construcciones." if urb.get("mz") else ""))
+                    if urb.get("avisos"):
+                        nota += " " + " ".join(urb["avisos"])
                     titulo = f"{cuenca['nombre']} · tormenta de {T} años"
                     components.html(escena3d.html_escena(escena, sim, caudales, areas_p, v, titulo, nota),
                                     height=780, scrolling=True)
