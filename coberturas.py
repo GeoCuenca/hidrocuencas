@@ -20,6 +20,10 @@ Cómo se calcula:
   3. Cada textura se lleva al grupo hidrológico de suelo según el TR-55, apéndice A: A = arenosa, arenosa franca
      y franco arenosa; B = franca, franco limosa (y limosa); C = franco arcillo arenosa; D = franco arcillosa,
      franco arcillo limosa, arcillo arenosa, arcillo limosa y arcillosa.
+     En Colombia, además, la parte de cada unidad de suelo del IGAC que es poco profunda (subgrupos «Lithic»:
+     roca a menos de 50 cm, Soil Taxonomy), mal drenada (grandes grupos «aqu-») o afloramiento rocoso se lleva al
+     grupo D, porque el NRCS (NEH-630, cap. 7) solo admite los grupos A, B y C cuando la capa impermeable está a
+     más de 50 cm y el nivel freático a más de 60 cm.
   4. CN de la cuenca = promedio de los CN de cada celda ponderado por área (CN compuesto, TR-55).
 """
 
@@ -282,15 +286,38 @@ def coberturas_worldcover(malla):
 # ---------------------------------------------------------------
 # Suelos
 # ---------------------------------------------------------------
+def fraccion_grupo_d(subgrupos, porcentajes):
+    """Fracción de una unidad de suelo del IGAC que va al grupo D por ser poco profunda (subgrupo «Lithic»),
+    mal drenada (gran grupo con «aqu») o afloramiento rocoso. Usa los porcentajes de la composición."""
+    nombres = [n.strip() for n in str(subgrupos or "").split(",") if n.strip()]
+    valores = []
+    for v in str(porcentajes or "").replace(";", ",").split(","):
+        try:
+            valores.append(float(v))
+        except ValueError:
+            pass
+    pares = list(zip(nombres, valores))
+    total = sum(p for _, p in pares)
+    if not pares or total <= 0:
+        return 0.0
+    def es_d(nombre):
+        partes = nombre.split()
+        gran_grupo = partes[-1].lower() if partes else ""
+        return "lithic" in nombre.lower() or "aqu" in gran_grupo or "aflor" in nombre.lower() or "rocos" in nombre.lower()
+    return sum(p for n, p in pares if es_d(n)) / total
+
+
 def suelos_igac(malla):
-    feats = _consulta_arcgis(URL_IGAC, "Grupos_Tex,UCSuelo", malla["caja"])
+    feats = _consulta_arcgis(URL_IGAC, "Grupos_Tex,UCSuelo,SUBGRUPO,PORCENTAJE", malla["caja"])
     if not feats:
         return None
     idx = rasterizar(feats, "Grupos_Tex", malla)
     etiquetas = np.array([f["properties"].get("Grupos_Tex") or "Sin información" for f in feats] + [""], dtype=object)
+    fd = np.array([fraccion_grupo_d(f["properties"].get("SUBGRUPO"), f["properties"].get("PORCENTAJE"))
+                   for f in feats] + [0.0])
     et = etiquetas[idx]
     grupo = np.vectorize(lambda v: IGAC_A_GRUPO.get(v, ""), otypes=[object])(et)
-    return et, grupo
+    return et, grupo, fd[idx]
 
 
 def clase_textural(arena, arcilla):
@@ -339,7 +366,7 @@ def suelos_soilgrids(malla):
     clase = np.full(capas["sand"].shape, "", dtype=object)
     clase[validos] = clase_textural(capas["sand"][validos], capas["clay"][validos])
     grupo = np.vectorize(lambda v: TEXTURA_A_GRUPO.get(v, ""), otypes=[object])(clase)
-    return clase, grupo
+    return clase, grupo, np.zeros(clase.shape)
 
 
 # ---------------------------------------------------------------
@@ -376,16 +403,20 @@ def cn_cuenca(red, en_colombia=True):
     if sue is None:
         sue = suelos_soilgrids(malla)
         fuentes.append("soilgrids")
-    et_sue, grupo = sue
+    et_sue, grupo, frac_d = sue
 
     dentro = peso > 0
     # Grupo de suelo para celdas sin textura (zonas urbanas, agua, sin información): el grupo predominante
     con_grupo = dentro & (grupo != "")
     if not con_grupo.any():
         raise RuntimeError("No se encontró información de suelos dentro de la cuenca.")
-    areas_grupo = {g: float(peso[con_grupo & (grupo == g)].sum()) for g in GRUPOS}
-    predominante = max(areas_grupo, key=areas_grupo.get)
+    areas_textura = {g: float(peso[con_grupo & (grupo == g)].sum()) for g in GRUPOS}
+    predominante = max(areas_textura, key=areas_textura.get)
     grupo_usado = np.where(grupo == "", predominante, grupo)
+    frac_d = np.where(grupo == "", 0.0, frac_d)
+    # reparto final de grupos: la fracción poco profunda o mal drenada pasa a D
+    areas_grupo = {g: float((peso * con_grupo * (grupo == g) * (1 - frac_d)).sum()) for g in GRUPOS}
+    areas_grupo["D"] += float((peso * con_grupo * frac_d).sum())
 
     con_cob = dentro & (tr55 != "")
     sin_cob = float(peso[dentro & (tr55 == "")].sum())
@@ -393,7 +424,7 @@ def cn_cuenca(red, en_colombia=True):
     for clase_tr55, valores in TR55.items():
         for k, g in enumerate(GRUPOS):
             m = con_cob & (tr55 == clase_tr55) & (grupo_usado == g)
-            cn_celda[m] = valores[k]
+            cn_celda[m] = (1 - frac_d[m]) * valores[k] + frac_d[m] * valores[3]
     w = peso * con_cob
     if w.sum() <= 0:
         raise RuntimeError("No se encontró información de coberturas dentro de la cuenca.")
@@ -413,8 +444,10 @@ def cn_cuenca(red, en_colombia=True):
     for v in np.unique(et_sue[dentro]):
         m = dentro & (et_sue == v)
         g = grupo[m][0] if m.any() else ""
-        t_sue.append((v or "Sin información", float(peso[m].sum()) / total * 100,
-                      g or f"{predominante} (se asigna el grupo predominante)"))
+        a = float(peso[m].sum())
+        fd_v = float((frac_d[m] * peso[m]).sum() / a * 100) if a else 0.0
+        t_sue.append((v or "Sin información", a / total * 100,
+                      g or f"{predominante} (se asigna el grupo predominante)", fd_v))
     t_sue.sort(key=lambda x: -x[1])
     t_grupos = [(g, areas_grupo[g] / max(sum(areas_grupo.values()), 1e-9) * 100) for g in GRUPOS]
     if sin_cob > 0:
