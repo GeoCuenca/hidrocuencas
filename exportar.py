@@ -249,3 +249,89 @@ def libro_lluvia(cuenca, origen, maximos, gumbel, p24, eq, tabla_idf, sim=None, 
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def libro_variabilidad(cuenca, punto, anual_df, mensual_df, normales, tendencias, fases, resumen, url_power,
+                       referencias=()):
+    """.xlsx de variabilidad climática: Resumen, Serie anual, Serie mensual, El Niño / La Niña y Métodos."""
+    import variabilidad as v
+    wb = Workbook()
+    hoy = datetime.date.today().isoformat()
+    sub = (f'{cuenca["municipio"]}, {cuenca["departamento"]} ({cuenca["pais"]}). Punto ({punto[0]:.4f}, '
+           f'{punto[1]:.4f}). Generado por GeoCuenca el {hoy}.')
+
+    ws = wb.active
+    ws.title = "Resumen"
+    fila = _titulo(ws, f"Variabilidad climática — {cuenca['nombre']}", sub)
+    filas = []
+    for var, cfg in v.VARIABLES.items():
+        col, u = cfg["columna"], cfg["unidad"]
+        serie = anual_df[col].dropna()
+        if serie.empty:
+            continue
+        tend = tendencias.get(var)
+        filas.append([cfg["nombre"], u, f'{int(anual_df.loc[serie.index, "anio"].min())}–'
+                      f'{int(anual_df.loc[serie.index, "anio"].max())}', round(normales[var], 3),
+                      round(float(serie.std(ddof=1)), 3), round(float(100 * serie.std(ddof=1) / serie.mean()), 2),
+                      round(tend["sen"] * 10, 4) if tend else "—",
+                      ("< 0,0001" if tend["p"] < 0.0001 else round(tend["p"], 4)) if tend else "—",
+                      ("Sí" if tend["significativa"] else "No") if tend else "—"])
+    _tabla(ws, fila, ["Variable", "Unidad", "Años", "Normal 1991–2020", "Desviación estándar", "CV (%)",
+                      "Tendencia de Sen (por década)", "p (Mann-Kendall)", "¿Significativa al 5 %?"], filas,
+           [22, 13, 12, 17, 17, 10, 20, 15, 16], {4: "0.00", 5: "0.00", 6: "0.0", 7: "0.000", 8: "0.000"},
+           "Precipitación: total anual. Temperatura y radiación: promedio anual ponderado por los días de cada mes.")
+
+    ws = wb.create_sheet("Serie anual")
+    fila = _titulo(ws, "Serie anual y anomalías respecto a la normal 1991–2020", f"Consulta: {url_power}")
+    cols = [cfg["columna"] for cfg in v.VARIABLES.values()]
+    filas = []
+    for _, r in anual_df.iterrows():
+        a = int(r["anio"])
+        fa = fases.get(a, ("—", 0, 0))
+        fila_v = [a, fa[0]]
+        for var, cfg in v.VARIABLES.items():
+            x = r[cfg["columna"]]
+            ok = x is not None and not pd_isna(x)
+            fila_v += [round(float(x), 3) if ok else "—",
+                       round(float(x) - normales[var], 3) if ok and normales[var] is not None else "—"]
+        filas.append(fila_v)
+    enc = ["Año", "Fase ENSO"]
+    for cfg in v.VARIABLES.values():
+        enc += [cfg["columna"], f'Anomalía ({cfg["unidad"]})']
+    _tabla(ws, fila, enc, filas, [8, 12, 18, 16, 16, 16, 20, 18], {c: "0.00" for c in range(3, 9)})
+
+    ws = wb.create_sheet("Serie mensual")
+    fila = _titulo(ws, "Serie mensual (NASA POWER)", f"Consulta: {url_power}")
+    filas = [[int(r["anio"]), int(r["mes"])] + [round(float(r[c]), 3) if not pd_isna(r[c]) else "—" for c in cols]
+             for _, r in mensual_df.iterrows()]
+    _tabla(ws, fila, ["Año", "Mes"] + cols, filas, [8, 6, 18, 16, 20], {3: "0.0", 4: "0.00", 5: "0.00"},
+           "Precipitación mensual = PRECTOTCORR (mm/día) × días del mes. Radiación = ALLSKY_SFC_SW_DWN / 3,6.")
+
+    ws = wb.create_sheet("El Niño - La Niña")
+    fila = _titulo(ws, "Anomalía media por fase de El Niño – Oscilación del Sur (ENSO)",
+                   "Fase anual: El Niño o La Niña si 6 meses o más del año caen en un episodio de la NOAA CPC.")
+    filas = []
+    for var, lista in resumen.items():
+        cfg = v.VARIABLES[var]
+        filas.append(cfg["nombre"])
+        for f in lista:
+            filas.append([f["Fase"], f["Años"], round(f["Media"], 3), round(f["Anomalía media"], 3),
+                          round(f["% de la normal"], 1) if f["% de la normal"] is not None else "—", f["Lista"]])
+    _tabla(ws, fila, ["Fase", "Número de años", "Media", "Anomalía media", "% de la normal", "Años"], filas,
+           [14, 14, 14, 16, 14, 90], {3: "0.00", 4: "0.00", 5: "0.0"})
+
+    ws = wb.create_sheet("Métodos y fuentes")
+    fila = _titulo(ws, "Métodos y referencias")
+    _tabla(ws, fila, ["Referencia"], [[r] for r in referencias], [140])
+    for hoja in wb.worksheets:
+        hoja.sheet_view.showGridLines = False
+        hoja.page_setup.orientation = "landscape"
+        hoja.page_setup.fitToWidth, hoja.page_setup.fitToHeight = 1, 0
+        hoja.sheet_properties.pageSetUpPr.fitToPage = True
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def pd_isna(x):
+    return x is None or (isinstance(x, float) and x != x)
