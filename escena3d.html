@@ -46,11 +46,11 @@
   #capas label { padding: 3px 2px; user-select: none; }
   #capas input { width: 16px; height: 16px; accent-color: #33b4ff; cursor: pointer; }
   #completa { background: #fff; color: #0f3b3f; border: 1px solid #0f3b3f; border-radius: 8px; padding: 8px 12px; font-size: 14px; cursor: pointer; margin-left: auto; }
-  #app:fullscreen { width: 100vw; height: 100vh; display: flex; flex-direction: column; border-radius: 0; border: 0; }
-  #app:fullscreen #fila { flex: 1; min-height: 0; flex-wrap: nowrap; }
-  #app:fullscreen #escena { height: auto; flex: 1 1 auto; }
-  #app:fullscreen #panel { overflow-y: auto; }
-  #app:fullscreen #nota { display: none; }
+  #app:fullscreen, body.ventana #app { width: 100vw; height: 100vh; display: flex; flex-direction: column; border-radius: 0; border: 0; }
+  #app:fullscreen #fila, body.ventana #fila { flex: 1; min-height: 0; flex-wrap: nowrap; }
+  #app:fullscreen #escena, body.ventana #escena { height: auto; flex: 1 1 auto; }
+  #app:fullscreen #panel, body.ventana #panel { overflow-y: auto; }
+  #app:fullscreen #nota, body.ventana #nota { display: none; }
 </style></head>
 <body>
 <div id="app">
@@ -548,10 +548,17 @@ deslizador.oninput = e => { saltarA(TMAX * e.target.value / 1000); ultimoPanel =
 document.getElementById("c_giro").onchange = e => { auto = e.target.checked; };
 window.addEventListener("resize", () => { ultimoPanel = -1; });
 const appEl = document.getElementById("app"), btnCompleta = document.getElementById("completa");
+function abrirVentana() {  // respaldo: si el navegador no deja usar la pantalla completa, se abre en otra pestaña
+  const html = "<!DOCTYPE html>\n" + document.documentElement.outerHTML.replace("<body>", '<body class="ventana">');
+  const w = window.open(URL.createObjectURL(new Blob([html], {type: "text/html"})), "_blank");
+  btnCompleta.textContent = w ? "Se abrió en otra pestaña (F11 = pantalla completa)" : "Permita ventanas emergentes para ampliar";
+}
 btnCompleta.onclick = () => {
   if (document.fullscreenElement) { document.exitFullscreen(); return; }
   const pedir = appEl.requestFullscreen || appEl.webkitRequestFullscreen;
-  if (pedir) Promise.resolve(pedir.call(appEl)).catch(() => { btnCompleta.textContent = "Su navegador no permitió la pantalla completa"; });
+  if (!pedir) { abrirVentana(); return; }
+  Promise.resolve(pedir.call(appEl)).catch(() => {});
+  setTimeout(() => { if (!document.fullscreenElement) abrirVentana(); }, 900);
 };
 document.addEventListener("fullscreenchange", () => {
   const dentro = !!document.fullscreenElement;
