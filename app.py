@@ -1293,8 +1293,9 @@ def lluvia_imerg_cache(celdas, fin):
 
 
 @st.cache_data(show_spinner=False, max_entries=20, ttl=30 * 24 * 3600)
-def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colombia):
-    """CN compuesto de la cuenca con coberturas y suelos oficiales (ver coberturas.py)."""
+def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colombia, version=2):
+    """CN compuesto de la cuenca con coberturas y suelos oficiales (ver coberturas.py).
+    «version» se cambia cuando cambia el método, para que no se usen resultados guardados de la versión anterior."""
     res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
     return coberturas.cn_cuenca(res["_red"], en_colombia)
 
@@ -1598,8 +1599,9 @@ def seccion_lluvia(cuenca):
                         st.markdown("**Suelos dentro de la cuenca**")
                         st.dataframe(pd.DataFrame([{"Suelo (fuente)": str(a), "Área (%)": round(b, 1),
                                                     "Grupo por textura": g,
-                                                    "Parte poco profunda o mal drenada → grupo D (%)": round(fd, 1)}
-                                                   for a, b, g, fd in auto["suelos"] if b >= 0.05]),
+                                                    "Parte poco profunda o mal drenada → grupo D (%)":
+                                                        round(fila[3], 1) if len(fila) > 3 else None}
+                                                   for fila in auto["suelos"] for a, b, g in [fila[:3]] if b >= 0.05]),
                                      hide_index=True, use_container_width=True)
                         st.caption("Reparto de grupos hidrológicos (áreas con textura conocida): " + " · ".join(
                             f"{g}: {p:.1f} %" for g, p in auto["grupos"]))
