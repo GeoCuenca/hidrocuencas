@@ -26,6 +26,7 @@ import clima_nasa
 import delineacion
 import estilo
 import hidrologia
+import escena3d
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -33,7 +34,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -1290,6 +1291,16 @@ def lluvia_imerg_cache(celdas, fin):
     return hidrologia.maximos_anuales(diaria), urls, len(diaria)
 
 
+@st.cache_data(show_spinner=False, max_entries=12)
+def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km):
+    """Red de drenaje en piezas y datos del relieve para la escena 3D (vuelve a leer la misma ventana del DEM)."""
+    res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
+    red_sim = hidrologia.red_simulacion(res["_red"], umbral_km2, largo_pieza_km)
+    dem, lat_n, lon_o, res_lat, res_lon, _ = delineacion.descargar_dem(lat, lon, res["radio_grados"])
+    escena = escena3d.datos_escena(res, dem, lat_n, lon_o, res_lat, res_lon, red_sim, umbral_km2)
+    return red_sim, escena
+
+
 def leer_valores_estacion(texto):
     """Lee «año valor» o solo «valor» por línea; acepta coma decimal."""
     salida = []
@@ -1306,16 +1317,22 @@ def leer_valores_estacion(texto):
     return [x for x in salida if x["mm"] > 0]
 
 
-def grafica_idf(eq, periodos):
+def grafica_idf(eq, periodos, d_max=180, escala="Normal"):
     import altair as alt
-    dur = [5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1080, 1440]
+    if escala == "Normal":
+        dur = list(range(5, d_max + 1, 1 if d_max <= 180 else 5))
+        marcas = None
+    else:
+        dur = [d for d in (5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1080, 1440) if d <= d_max]
+        marcas = [d for d in (5, 10, 15, 30, 60, 120, 240, 480, 1440) if d <= d_max]
     datos = pd.DataFrame([{"Duración (min)": d, "Intensidad (mm/h)": hidrologia.intensidad(eq, T, d),
                            "Periodo de retorno": f"{T} años", "orden": T} for T in periodos for d in dur])
     eje = dict(labelFontSize=12, titleFontSize=13, grid=True, gridColor="#dfe6e4")
-    return alt.Chart(datos).mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=28)).encode(
-        x=alt.X("Duración (min):Q", scale=alt.Scale(type="log", domain=[5, 1440], nice=False),
-                axis=alt.Axis(values=[5, 10, 15, 30, 60, 120, 240, 480, 1440], **eje)),
-        y=alt.Y("Intensidad (mm/h):Q", scale=alt.Scale(type="log"), axis=alt.Axis(**eje)),
+    tipo = "linear" if escala == "Normal" else "log"
+    return alt.Chart(datos).mark_line(strokeWidth=2.6, interpolate="monotone").encode(
+        x=alt.X("Duración (min):Q", scale=alt.Scale(type=tipo, domain=[0 if tipo == "linear" else 5, d_max], nice=False),
+                axis=alt.Axis(values=marcas, **eje) if marcas else alt.Axis(**eje)),
+        y=alt.Y("Intensidad (mm/h):Q", scale=alt.Scale(type=tipo, zero=tipo == "linear"), axis=alt.Axis(**eje)),
         color=alt.Color("Periodo de retorno:N", sort=alt.SortField("orden"),
                         scale=alt.Scale(scheme="viridis"), legend=alt.Legend(orient="right", title="T")),
         tooltip=["Periodo de retorno", "Duración (min)", alt.Tooltip("Intensidad (mm/h):Q", format=".1f")],
@@ -1365,7 +1382,7 @@ def grafica_simulacion(sim, k=None):
 
 def seccion_lluvia(cuenca):
     import datetime
-    import time
+    import streamlit.components.v1 as components
     cid = cuenca["id"]
     res = resultado_automatico(cuenca)
     cuenca_a = cuenca_con_automatico(cuenca, res)
@@ -1481,7 +1498,13 @@ def seccion_lluvia(cuenca):
 
         if eq:
             st.markdown("#### Curvas intensidad-duración-frecuencia")
-            st.altair_chart(grafica_idf(eq, hidrologia.PERIODOS), use_container_width=True)
+            c1, c2 = st.columns([2, 1])
+            d_max = c1.select_slider("Duración máxima que muestra la gráfica (min)", [60, 120, 180, 360, 720, 1440],
+                                     value=180, key=f"idf_dmax_{cid}")
+            escala = c2.radio("Escala de los ejes", ["Normal", "Logarítmica"], horizontal=True, key=f"idf_esc_{cid}",
+                              help="En escala logarítmica las curvas se ven rectas porque la ecuación es potencial; "
+                                   "en escala normal se ve la forma curva clásica de la IDF.")
+            st.altair_chart(grafica_idf(eq, hidrologia.PERIODOS, d_max, escala), use_container_width=True)
             den = f"(D + {eq['c']:g})^{{{eq['n']:.4f}}}" if eq.get("c") else f"D^{{{eq['n']:.4f}}}"
             st.latex(rf"i = \frac{{{eq['K']:.2f}\; T^{{{eq['m']:.4f}}}}}{{{den}}}\qquad "
                      r"(i\ \text{en mm/h},\ T\ \text{en años},\ D\ \text{en minutos})")
@@ -1586,31 +1609,33 @@ def seccion_lluvia(cuenca):
                            f"Ia = {sim['Ia_mm']:.1f} mm · Tc = {tc:.2f} h · t_lag = {sim['t_lag_h']:.2f} h · "
                            f"Tp del hidrograma unitario = {sim['tp_h']:.2f} h · intensidad máxima = {sim['i_max']:.1f} mm/h.")
 
-                st.markdown("##### Simulación de la creciente")
-                n_pasos = len(sim["t_h"]) - 1
-                c1, c2 = st.columns([1, 5])
-                reproducir = c1.button("▶ Reproducir", key=f"sim_play_{cid}", type="primary")
-                k = c2.select_slider("Instante de la simulación", list(range(n_pasos + 1)), value=n_pasos,
-                                     key=f"sim_k_{cid}", format_func=lambda i: f"{sim['t_h'][i]:.2f} h",
-                                     label_visibility="collapsed")
-                lugar = st.empty()
-                resumen = st.empty()
-
-                def cuadro(k_):
-                    t_k = sim["t_h"][k_]
-                    pasos = min(k_, len(sim["hiet"]))
-                    resumen.caption(f"t = {t_k:.2f} h · lluvia acumulada {sum(sim['hiet'][:pasos]):.1f} mm · "
-                                    f"escorrentía acumulada {sum(sim['pe'][:pasos]):.1f} mm · "
-                                    f"caudal en el cierre {sim['q'][k_]:.2f} m³/s")
-                    lugar.altair_chart(grafica_simulacion(sim, k_), use_container_width=True)
-
-                if reproducir:
-                    for k_ in range(0, n_pasos + 1, max(1, n_pasos // 60)):
-                        cuadro(k_)
-                        time.sleep(0.08)
-                    cuadro(n_pasos)
-                else:
-                    cuadro(k)
+                st.markdown("##### Simulación 3D de la tormenta sobre la cuenca")
+                punto = punto_de_cierre(cuenca)
+                umbral_sim = round(max(0.5, area / 700), 2)
+                largo_pieza = round(max(0.6, math.sqrt(area) / 30), 2)
+                try:
+                    with st.spinner("Preparando el relieve, la red de drenaje y las trayectorias del agua…"):
+                        red_sim, escena = escena_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca),
+                                                       area_objetivo(cuenca), radio_maximo(cuenca), umbral_sim,
+                                                       largo_pieza)
+                except Exception as e:
+                    red_sim = escena = None
+                    st.warning(f"No se pudo preparar la escena 3D en este momento: {e}")
+                if red_sim and red_sim["piezas"]:
+                    caudales, v, areas_p = hidrologia.simular_red(red_sim, sim, area, tc, qb)
+                    nota = (f"Relieve: Copernicus DEM GLO-30 (el mismo de la delimitación). Lluvia de diseño uniforme "
+                            f"sobre la cuenca (T = {T} años, {dur_min / 60:g} h, CN = {cn_:.0f}). Cada punto de luz es "
+                            "agua de escorrentía que sigue la dirección de flujo D8 del DEM a la velocidad media "
+                            f"v = L/Tc = {v:.2f} km/h (L = {red_sim['largo_max_km']:.1f} km), y aparece en proporción "
+                            "a la lluvia efectiva. El ancho y el color de cada río salen del caudal calculado en ese "
+                            "tramo con el método del NRCS (área drenada y Tc propios); en el punto de cierre coincide "
+                            "con el hidrograma de arriba. Las nubes, los rayos y la exageración del relieve son solo "
+                            "visuales. Simulación hidrológica simplificada: no resuelve la hidráulica del cauce.")
+                    titulo = f"{cuenca['nombre']} · tormenta de {T} años"
+                    components.html(escena3d.html_escena(escena, sim, caudales, areas_p, v, titulo, nota),
+                                    height=780, scrolling=True)
+                with st.expander("Hietograma e hidrograma en el punto de cierre (gráfica fija)"):
+                    st.altair_chart(grafica_simulacion(sim), use_container_width=True)
 
                 st.markdown("##### Caudal pico para cada periodo de retorno")
                 picos = []
