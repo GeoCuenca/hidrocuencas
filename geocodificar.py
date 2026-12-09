@@ -5,15 +5,19 @@ Búsqueda de lugares y ríos para delimitar cuencas nuevas, con varias fuentes p
 
 1. Colombia, municipios y centros poblados: DANE — DIVIPOLA / Marco Geoestadístico Nacional 2025 (capas «Centros
    Poblados» y «Municipio» del servicio Serv_DIVIPOLA_MGN_2025). El listado completo (≈8.400 cabeceras y centros
-   poblados) se descarga una vez por cajas de 3° (consulta por envolvente) y la búsqueda se hace en la página: no distingue tildes ni
-   mayúsculas y tolera errores de escritura. El centro de cada poblado es el centroide de su zona urbana.
+   poblados) está guardado en datos/divipola_2025.csv (descargado del servicio; fuente y fecha en el archivo). Si ese
+   archivo falta, se descarga en vivo por cajas de 3° (consulta por envolvente). La búsqueda se hace en la página: no
+   distingue tildes ni mayúsculas y tolera errores de escritura. El centro de cada poblado es el centroide de su zona
+   urbana.
 2. Ríos, quebradas y lugares fuera de Colombia: OpenStreetMap por el servicio Nominatim; si no responde (límite de
    uso o bloqueo), por Photon (komoot), que usa los mismos datos de OpenStreetMap. Para un tramo de río, el punto de
    cierre es su último nodo: en OpenStreetMap los ríos se dibujan en el sentido del flujo.
 """
 
 import concurrent.futures
+import csv
 import difflib
+import os
 import re
 import time
 import unicodedata
@@ -23,6 +27,8 @@ import requests
 URL_DIVIPOLA = "https://geoportal.dane.gov.co/mparcgis/rest/services/Divipola/Serv_DIVIPOLA_MGN_2025/FeatureServer"
 # Mismas capas (305 zonas urbanas / centros poblados, 317 municipios) en el servicio del MGN; se usa si el primero falla
 URL_MGN = "https://geoportal.dane.gov.co/mparcgis/rest/services/MGN2025/Serv_CapasMGN_2025/FeatureServer"
+# Copia del listado guardada en el repositorio (descargada del servicio anterior; fuente y fecha dentro del archivo)
+ARCHIVO_DIVIPOLA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "divipola_2025.csv")
 URL_NOMINATIM = "https://nominatim.openstreetmap.org/search"
 URL_PHOTON = "https://photon.komoot.io/api/"
 URL_OSM_API = "https://api.openstreetmap.org/api/0.6"
@@ -124,7 +130,37 @@ def _cajas_colombia(paso=3.0):
     return cajas
 
 
+def _preparar(lugares):
+    for l in lugares:
+        l["_n"], l["_m"], l["_d"] = normalizar(l["nombre"]), normalizar(l["municipio"]), normalizar(l["departamento"])
+    return lugares
+
+
+def listado_archivo(ruta=ARCHIVO_DIVIPOLA):
+    """Lee la copia del listado del DANE guardada en el repositorio (datos/divipola_2025.csv). Las líneas que
+    empiezan por «#» documentan la fuente, la fecha de descarga y el método."""
+    with open(ruta, encoding="utf-8", newline="") as f:
+        filas = csv.DictReader(l for l in f if not l.startswith("#"))
+        # Cabeceras con nombre oficial largo («MEDELLÍN, DISTRITO ESPECIAL DE …»): se muestra la parte antes de la coma
+        lugares = [{"nombre": titulo(r["nombre"].split(",")[0] if r["clase"] == "1" else r["nombre"]), "clase": r["clase"], "codigo": r["codigo"],
+                    "municipio": titulo(r["municipio"]), "departamento": titulo(r["departamento"]),
+                    "lat": float(r["lat"]), "lon": float(r["lon"])} for r in filas]
+    if not lugares:
+        raise RuntimeError("el archivo del listado del DANE está vacío")
+    return _preparar(lugares)
+
+
 def listado_dane():
+    """Listado del DANE: primero la copia guardada en el repositorio (no depende de la red); si falta o está
+    dañada, se descarga del servicio en vivo."""
+    try:
+        return listado_archivo(), []
+    except Exception as e:
+        lugares, fallas = listado_servicio()
+        return lugares, [f"no se pudo leer {os.path.basename(ARCHIVO_DIVIPOLA)} ({str(e)[:80]})"] + fallas
+
+
+def listado_servicio():
     """Todas las cabeceras municipales y centros poblados de Colombia, por cajas de 3° (4 consultas a la vez)."""
     mpios, poblados, fallas = {}, {}, []
 
@@ -159,9 +195,7 @@ def listado_dane():
                         "lat": round(c[0], 5), "lon": round(c[1], 5)})
     if not lugares:
         raise RuntimeError("el servicio DIVIPOLA del DANE no respondió" + (f" ({fallas[0]})" if fallas else ""))
-    for l in lugares:
-        l["_n"], l["_m"], l["_d"] = normalizar(l["nombre"]), normalizar(l["municipio"]), normalizar(l["departamento"])
-    return lugares, fallas
+    return _preparar(lugares), fallas
 
 
 def buscar_dane(texto, lugares, limite=8):
