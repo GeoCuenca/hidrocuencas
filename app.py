@@ -1597,7 +1597,9 @@ def seccion_lluvia(cuenca):
                                      hide_index=True, use_container_width=True)
                         st.markdown("**Suelos dentro de la cuenca**")
                         st.dataframe(pd.DataFrame([{"Suelo (fuente)": str(a), "Área (%)": round(b, 1),
-                                                    "Grupo hidrológico": g} for a, b, g in auto["suelos"] if b >= 0.05]),
+                                                    "Grupo por textura": g,
+                                                    "Parte poco profunda o mal drenada → grupo D (%)": round(fd, 1)}
+                                                   for a, b, g, fd in auto["suelos"] if b >= 0.05]),
                                      hide_index=True, use_container_width=True)
                         st.caption("Reparto de grupos hidrológicos (áreas con textura conocida): " + " · ".join(
                             f"{g}: {p:.1f} %" for g, p in auto["grupos"]))
@@ -1606,13 +1608,17 @@ def seccion_lluvia(cuenca):
                             "(equivalencia propuesta por GeoCuenca; agua, humedales, roca y nieve se toman como "
                             "superficie impermeable, CN 98). Cada textura se lleva a su grupo hidrológico según el "
                             "TR-55, apéndice A: A = arenosa, arenosa franca y franco arenosa; B = franca y franco "
-                            "limosa; C = franco arcillo arenosa; D = arcillosas y franco arcillosas. Donde no hay "
+                            "limosa; C = franco arcillo arenosa; D = arcillosas y franco arcillosas. En Colombia, la "
+                            "parte de cada unidad de suelo del IGAC que es poco profunda (subgrupos «Lithic», roca a "
+                            "menos de 50 cm), mal drenada (grandes grupos «aqu-») o afloramiento rocoso pasa al grupo "
+                            "D, según el criterio de profundidad del NRCS (NEH-630, cap. 7). Donde no hay "
                             "textura (zonas urbanas, agua) se usa el grupo predominante. El CN de la cuenca es el "
                             "promedio de los CN ponderado por área (CN compuesto). Si conoce mejor las coberturas o los "
                             "suelos, use la opción «Por coberturas de la cuenca».")
                         st.markdown("**Fuentes**\n" + "\n".join(f"- {n}: {u}" for n, u in auto["fuentes"]) +
                                     "\n- USDA-NRCS (1986). Urban Hydrology for Small Watersheds, TR-55, tablas 2-2a, "
-                                    "2-2b, 2-2c y apéndice A.")
+                                    "2-2b, 2-2c y apéndice A.\n- USDA-NRCS (2009). National Engineering Handbook, "
+                                    "Part 630, Chapter 7: Hydrologic Soil Groups.")
             elif modo_cn == "Por coberturas de la cuenca":
                 c1, c2 = st.columns([2.2, 1])
                 with c1:
