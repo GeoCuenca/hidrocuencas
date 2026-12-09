@@ -18,6 +18,11 @@
   #etiqueta { position: absolute; transform: translate(-50%, -130%); background: rgba(10,25,32,.82); color: #fff; padding: 4px 9px;
               border-radius: 7px; font-size: 13px; white-space: nowrap; pointer-events: none; border: 1px solid rgba(255,255,255,.25); }
   #etiqueta b { color: #7fd3ff; font-size: 15px; }
+  #pueblos div { position: absolute; transform: translate(-50%, -50%); color: #3b2508; font-size: 12px; font-weight: 700;
+                 white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; }
+  #pueblos div.cabecera { font-size: 15px; letter-spacing: .02em; }
+  #pueblos div small { display: block; font-size: 10px; font-weight: 600; text-align: center; opacity: .8; }
+  #l_urb[hidden] { display: none; }
   #capas { position: absolute; right: 12px; bottom: 36px; background: rgba(10,25,32,.72); color: #e8f1f3; border-radius: 9px;
            padding: 8px 11px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
   #capas label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
@@ -59,12 +64,14 @@
       <canvas id="gl"></canvas>
       <div id="titulo"><h3 id="tit"></h3><p id="subtit">Relieve real de la cuenca (Copernicus DEM)</p></div>
       <div id="reloj_gr"><b id="reloj">0,0</b><span>horas</span><div id="estado">Cielo despejado</div></div>
+      <div id="pueblos"></div>
       <div id="etiqueta">Punto de cierre · <b id="et_q">0</b> m³/s</div>
       <div id="capas" aria-label="Capas de la escena">
         <label><input type="checkbox" id="c_lluvia" checked> Lluvia</label>
         <label><input type="checkbox" id="c_nubes" checked> Nubes</label>
         <label><input type="checkbox" id="c_part" checked> Escorrentía</label>
         <label><input type="checkbox" id="c_rios" checked> Caudal en ríos</label>
+        <label id="l_urb" hidden><input type="checkbox" id="c_urb" checked> Zona urbana</label>
         <label><input type="checkbox" id="c_giro" checked> Giro automático</label>
       </div>
       <div id="ayuda">Arrastre para girar · rueda o dos dedos para acercar</div>
@@ -83,6 +90,8 @@
         Color del río: caudal por km² drenado (m³/s/km²); el ancho crece con el caudal.
         <div id="barra"></div>
         <div class="extremos"><span>0</span><span id="esp_max">—</span></div>
+        <div id="ley_urb" hidden><span class="punto" style="background:#e9e2d4;border:1px solid #9a8f7c"></span>manzanas
+          de la zona urbana (DANE, MGN 2025); el gris entre ellas son las calles.</div>
       </div>
     </div>
   </div>
@@ -224,6 +233,79 @@ function construirTerreno() {
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, bTPos); gl.bufferData(gl.ARRAY_BUFFER, tPos, gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, bTNor); gl.bufferData(gl.ARRAY_BUFFER, tNor, gl.DYNAMIC_DRAW);
+}
+
+// ---------- zona urbana: mancha, manzanas y nombres ----------
+const URB = (D.urb && !D.urb.vacia && D.urb.u) ? D.urb : null;
+const tColU = new Float32Array(tCol);
+let bTColU = bTCol;
+if (URB) {
+  document.getElementById("l_urb").hidden = false;
+  const conMz = URB.mz && URB.mz.length > 0;
+  if (conMz) document.getElementById("ley_urb").hidden = false;
+  const gris = conMz ? [0.50, 0.49, 0.47] : [0.74, 0.67, 0.58];
+  for (let k = 0; k < NV; k++) {
+    const u = URB.u[k] / 100; if (u <= 0) continue;
+    const f = u * (conMz ? 0.8 : 0.7) * (D.m[k] >= 50 ? 1 : 0.6);
+    for (let c = 0; c < 3; c++) tColU[k * 3 + c] = tCol[k * 3 + c] * (1 - f) + gris[c] * f * (D.m[k] >= 50 ? 1 : 0.7);
+  }
+  bTColU = buf(tColU);
+  const caja = document.getElementById("pueblos");
+  (URB.zonas || []).forEach(z => {
+    const d = document.createElement("div"); if (z.t === "Cabecera municipal") d.className = "cabecera";
+    d.textContent = z.n; const sm = document.createElement("small"); sm.textContent = z.t; d.appendChild(sm);
+    caja.appendChild(d); z.el = d;
+  });
+}
+// triangulación por «orejas» de un polígono simple (lista de [x, z]); devuelve índices
+function orejas(p) {
+  const n = p.length; if (n < 3) return [];
+  let area = 0; for (let i = 0; i < n; i++) { const a = p[i], b = p[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
+  const idx = []; for (let i = 0; i < n; i++) idx.push(area > 0 ? i : n - 1 - i);
+  const tri = [], cruz = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const dentro = (q, a, b, c) => cruz(a, b, q) >= 0 && cruz(b, c, q) >= 0 && cruz(c, a, q) >= 0;
+  let guardia = 0;
+  while (idx.length > 3 && guardia++ < n * n) {
+    let hecho = false;
+    for (let i = 0; i < idx.length; i++) {
+      const i0 = idx[(i + idx.length - 1) % idx.length], i1 = idx[i], i2 = idx[(i + 1) % idx.length];
+      const a = p[i0], b = p[i1], c = p[i2];
+      if (cruz(a, b, c) <= 0) continue;
+      let vacia = true;
+      for (const j of idx) { if (j === i0 || j === i1 || j === i2) continue; if (dentro(p[j], a, b, c)) { vacia = false; break; } }
+      if (!vacia) continue;
+      tri.push(i0, i1, i2); idx.splice(i, 1); hecho = true; break;
+    }
+    if (!hecho) break;
+  }
+  if (idx.length === 3) tri.push(idx[0], idx[1], idx[2]);
+  return tri;
+}
+const mzTri = URB && URB.mz ? URB.mz.map(r => { const p = []; for (let i = 0; i < r.length; i += 2) p.push([r[i] * DXK, r[i + 1] * DYK]); return orejas(p); }) : [];
+let nMz = 0; if (URB && URB.mz) URB.mz.forEach((r, k) => { nMz += mzTri[k].length + (r.length / 2) * 6; });
+const mPos = new Float32Array(nMz * 3), mCol = new Float32Array(nMz * 4);
+const bMPos = nMz ? buf(mPos, null, true) : null, bMCol = nMz ? buf(mCol, null, true) : null;
+function construirManzanas() {
+  if (!nMz) return;
+  const alto = ESC * 0.0014, sol = [0.45, 0.35], ls = Math.hypot(sol[0], sol[1]);
+  let o = 0;
+  const v = (x, y, z, c) => { mPos[o * 3] = x; mPos[o * 3 + 1] = y; mPos[o * 3 + 2] = z; mCol.set(c, o * 4); o++; };
+  URB.mz.forEach((r, k) => {
+    const n = r.length / 2, xs = [], zs = [], hs = []; let top = -1e9;
+    for (let i = 0; i < n; i++) { const h = wy(hRaw(r[2 * i], r[2 * i + 1])); xs.push(wx(r[2 * i])); zs.push(wz(r[2 * i + 1])); hs.push(h); if (h > top) top = h; }
+    top += alto;
+    const techo = [0.93, 0.9, 0.84, 1];
+    mzTri[k].forEach(i => v(xs[i], top, zs[i], techo));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, ex = xs[j] - xs[i], ez = zs[j] - zs[i], l = Math.hypot(ex, ez) || 1;
+      const luz = 0.62 + 0.3 * Math.abs((ez * sol[0] - ex * sol[1]) / (l * ls));
+      const c = [0.82 * luz, 0.77 * luz, 0.69 * luz, 1], b0 = hs[i] - alto * 0.4, b1 = hs[j] - alto * 0.4;
+      v(xs[i], b0, zs[i], c); v(xs[j], b1, zs[j], c); v(xs[j], top, zs[j], c);
+      v(xs[i], b0, zs[i], c); v(xs[j], top, zs[j], c); v(xs[i], top, zs[i], c);
+    }
+  });
+  gl.bindBuffer(gl.ARRAY_BUFFER, bMPos); gl.bufferData(gl.ARRAY_BUFFER, mPos, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bMCol); gl.bufferData(gl.ARRAY_BUFFER, mCol, gl.DYNAMIC_DRAW);
 }
 
 // ---------- contorno, trayectorias y ríos (posiciones en el mundo) ----------
@@ -463,12 +545,15 @@ function cuadro(ts) {
   const mojado = Math.min(1, 0.7 * Math.sqrt(acumulado(D.hiet, tActual) / (D.hiet.reduce((a, b) => a + b, 0) || 1)) + 0.5 * peTasa(tActual) / (PEMAX || 1));
   gl.uniform1f(pTerreno.u("uMoj"), Math.max(0, mojado - Math.max(0, tActual - D.hiet.length * DT) / (TMAX * 0.8)));
   gl.uniform1f(pTerreno.u("uDens"), (0.08 + 0.22 * tormenta) / ESC); gl.uniform1f(pTerreno.u("uRayo"), rayo);
-  attr(pTerreno, "aPos", bTPos, 3); attr(pTerreno, "aNor", bTNor, 3); attr(pTerreno, "aCol", bTCol, 3); attr(pTerreno, "aMask", bTMask, 1);
+  attr(pTerreno, "aPos", bTPos, 3); attr(pTerreno, "aNor", bTNor, 3); attr(pTerreno, "aCol", URB && capa("c_urb") ? bTColU : bTCol, 3); attr(pTerreno, "aMask", bTMask, 1);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.drawElements(gl.TRIANGLES, indices.length, gl.UNSIGNED_SHORT, 0);
   apagar(pTerreno, ["aPos", "aNor", "aCol", "aMask"]);
 
-  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(pColor); gl.uniformMatrix4fv(pColor.u("uMVP"), false, MVP);
+  // manzanas de la zona urbana
+  const verUrb = URB && capa("c_urb");
+  if (verUrb && nMz) { attr(pColor, "aPos", bMPos, 3); attr(pColor, "aCol", bMCol, 4); gl.drawArrays(gl.TRIANGLES, 0, nMz); }
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
   // ríos
   if (capa("c_rios")) {
     construirRios(tActual);
@@ -511,6 +596,13 @@ function cuadro(ts) {
   const cx = MVP[0] * c[0] + MVP[4] * c[1] + MVP[8] * c[2] + MVP[12], cy = MVP[1] * c[0] + MVP[5] * c[1] + MVP[9] * c[2] + MVP[13], cw2 = MVP[3] * c[0] + MVP[7] * c[1] + MVP[11] * c[2] + MVP[15];
   const et = document.getElementById("etiqueta");
   if (cw2 > 0) { et.style.display = "block"; et.style.left = ((cx / cw2 + 1) / 2 * cw) + "px"; et.style.top = ((1 - cy / cw2) / 2 * ch) + "px"; } else et.style.display = "none";
+  if (URB) (URB.zonas || []).forEach(z => {
+    const p = punto(z.c[0], z.c[1], ESC * 0.02);
+    const zx = MVP[0] * p[0] + MVP[4] * p[1] + MVP[8] * p[2] + MVP[12], zy = MVP[1] * p[0] + MVP[5] * p[1] + MVP[9] * p[2] + MVP[13], zw = MVP[3] * p[0] + MVP[7] * p[1] + MVP[11] * p[2] + MVP[15];
+    const sx = (zx / zw + 1) / 2 * cw, sy = (1 - zy / zw) / 2 * ch;
+    if (verUrb && zw > 0 && sx > -40 && sx < cw + 40 && sy > -20 && sy < ch + 20) { z.el.style.display = "block"; z.el.style.left = sx + "px"; z.el.style.top = sy + "px"; }
+    else z.el.style.display = "none";
+  });
   actualizarPanel(i, pa);
   requestAnimationFrame(cuadro);
 }
@@ -536,7 +628,7 @@ function actualizarPanel(i, pea) {
   dibujarGrafica();
 }
 
-function reconstruir() { construirTerreno(); construirLineas(); construirNubes(); }
+function reconstruir() { construirTerreno(); construirLineas(); construirManzanas(); construirNubes(); }
 document.getElementById("exag").oninput = e => { EXAG = parseFloat(e.target.value); document.getElementById("exag_v").textContent = fmt(EXAG, 1); reconstruir(); ultimoPanel = -1; };
 boton.onclick = () => {
   if (tActual >= TMAX) { tActual = 0; reiniciarParticulas(); }
