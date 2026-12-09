@@ -603,9 +603,9 @@ def fase_erosiva(hi):
 
 # Curvas de referencia de las etapas del ciclo erosivo (formas descritas por Strahler, 1952)
 REFERENCIAS_HIPS = [
-    ("Etapa de juventud", lambda x: 1 - x ** 2, "#E06666", [6, 4]),
-    ("Etapa de madurez", lambda x: 1 - x, "#6AA84F", [2, 3]),
-    ("Etapa de vejez", lambda x: (1 - x) ** 2, "#45A29E", [8, 3, 2, 3]),
+    ("Etapa de juventud", lambda x: 1 - x ** 2, "#F28B82", [6, 4]),
+    ("Etapa de madurez", lambda x: 1 - x, "#9BD67E", [2, 3]),
+    ("Etapa de vejez", lambda x: (1 - x) ** 2, "#F2B544", [8, 3, 2, 3]),
 ]
 
 
@@ -617,14 +617,15 @@ def grafica_hipsometrica(linea, marcadores, nombre):
     for etiqueta, f, _, _ in REFERENCIAS_HIPS:
         filas += [{"a/A": x, "h/H": f(x), "Curva": etiqueta, "i": k} for k, x in enumerate(xs)]
     dominio = [nombre] + [r[0] for r in REFERENCIAS_HIPS]
-    colores = ["#2E75B6"] + [r[2] for r in REFERENCIAS_HIPS]
+    colores = ["#38D3E3"] + [r[2] for r in REFERENCIAS_HIPS]
     trazos = [[1, 0]] + [r[3] for r in REFERENCIAS_HIPS]
-    eje = dict(values=[0, 0.2, 0.4, 0.6, 0.8, 1.0], format=".1f", grid=True, gridColor="#8C8C8C", gridOpacity=0.45,
-               titleFontSize=14, titleFontWeight="bold", labelFontSize=12, titleColor="#1F1F1F", labelColor="#1F1F1F")
+    eje = dict(values=[0, 0.2, 0.4, 0.6, 0.8, 1.0], format=".1f", grid=True, gridColor="#93B3BD", gridOpacity=0.16,
+               titleFontSize=14, titleFontWeight="bold", labelFontSize=12, titleColor="#E4F2F5", labelColor="#93B3BD",
+               domainColor="#2A4A58", tickColor="#2A4A58")
     x = alt.X("a/A:Q", title="Área relativa (a/A)", scale=alt.Scale(domain=[0, 1], nice=False), axis=alt.Axis(**eje))
     y = alt.Y("h/H:Q", title="Altura relativa (h/H)", scale=alt.Scale(domain=[0, 1], nice=False), axis=alt.Axis(**eje))
     leyenda = alt.Legend(orient="bottom", columns=2, title=None, labelFontSize=13, symbolStrokeWidth=3,
-                         symbolType="stroke", symbolSize=500, columnPadding=30)
+                         symbolType="stroke", symbolSize=500, columnPadding=30, labelColor="#E4F2F5")
     # color y tipo de trazo con el mismo campo y la misma leyenda: Vega-Lite las une en una sola
     color = alt.Color("Curva:N", scale=alt.Scale(domain=dominio, range=colores), legend=leyenda)
     trazo = alt.StrokeDash("Curva:N", scale=alt.Scale(domain=dominio, range=trazos), legend=leyenda)
@@ -634,10 +635,10 @@ def grafica_hipsometrica(linea, marcadores, nombre):
         size=alt.condition(alt.datum.Curva == nombre, alt.value(3.2), alt.value(1.6)),
         tooltip=[alt.Tooltip("Curva:N"), alt.Tooltip("a/A:Q", format=".3f"), alt.Tooltip("h/H:Q", format=".3f")])
     puntos = alt.Chart(pd.DataFrame([{"a/A": a, "h/H": h, "Curva": nombre} for a, h in marcadores])).mark_point(
-        filled=True, size=75, color="#2E75B6", opacity=1, stroke="#1F4E79", strokeWidth=1).encode(
+        filled=True, size=75, color="#38D3E3", opacity=1, stroke="#06141B", strokeWidth=1.5).encode(
         x=x, y=y, tooltip=[alt.Tooltip("a/A:Q", format=".3f"), alt.Tooltip("h/H:Q", format=".3f")])
     return ((lineas + puntos).properties(width=640, height=470)
-            .configure_view(stroke="#8C8C8C", strokeWidth=1).configure(background="#FFFFFF", padding=16))
+            .configure_view(stroke="#2A4A58", strokeWidth=1).configure(background="#081A24", padding=16))
 
 
 def curva_desde_tabla(datos):
@@ -1095,8 +1096,8 @@ def seccion_mapa(cuenca):
         st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
 
 
-# Como en QGIS: azul claro para los cauces de orden 1 y cada vez más oscuro y grueso al subir el orden
-COLORES_ORDEN = ["#9ECAE1", "#6BAED6", "#4292C6", "#2171B5", "#08519C", "#08306B", "#041C40", "#000000"]
+# Sobre fondo oscuro: los cauces de orden 1 tenues y cada vez más brillantes y gruesos al subir el orden
+COLORES_ORDEN = ["#2B6578", "#2F8EA3", "#33B4C7", "#38D3E3", "#7FE6F0", "#BDF4F8", "#E8FCFD", "#FFFFFF"]
 UMBRALES_RED = [0.05, 0.1, 0.25, 0.5, 1.0]
 
 
@@ -1155,14 +1156,14 @@ def seccion_red(cuenca):
     lat_c, lon_c = res["cierre_ajustado"]
     geo = {"longitude": "lon:Q", "latitude": "lat:Q"}
     capas = [
-        alt.Chart(borde).mark_line(color="#DC323C", strokeDash=[6, 4], strokeWidth=2).encode(**geo, order="i:Q"),
+        alt.Chart(borde).mark_line(color="#F2B544", strokeDash=[6, 4], strokeWidth=2).encode(**geo, order="i:Q"),
         alt.Chart(lineas).mark_line(strokeCap="round", strokeJoin="round").encode(
             **geo, detail="tramo:N", order="i:Q",
             color=alt.Color("orden:O", scale=alt.Scale(domain=list(range(1, n_ord + 1)), range=colores), legend=None),
             strokeWidth=alt.StrokeWidth("ancho:Q", scale=None, legend=None),
             tooltip=[alt.Tooltip("orden:O", title="Orden de Strahler")]),
         alt.Chart(pd.DataFrame([{"lon": lon_c, "lat": lat_c}])).mark_point(
-            filled=True, color="#DC2626", size=110, opacity=1).encode(**geo),
+            filled=True, color="#FF6B6B", size=120, opacity=1, stroke="#06141B", strokeWidth=1.5).encode(**geo),
     ]
     if con_numeros:
         muchos = len(red["tramos"]) > 400
@@ -1171,12 +1172,12 @@ def seccion_red(cuenca):
                                   for t in red["tramos"] if len(t["camino"]) > 1
                                   and (not muchos or (t["orden"] >= 2 and t["longitud_km"] >= 0.8))])
         if not etiquetas.empty:
-            capas.append(alt.Chart(etiquetas).mark_text(fontSize=11, fontWeight="bold", stroke="white",
+            capas.append(alt.Chart(etiquetas).mark_text(fontSize=11, fontWeight="bold", stroke="#06141B",
                                                         strokeWidth=3).encode(**geo, text="texto:N"))
-            capas.append(alt.Chart(etiquetas).mark_text(fontSize=11, fontWeight="bold", color="#1F1F1F")
+            capas.append(alt.Chart(etiquetas).mark_text(fontSize=11, fontWeight="bold", color="#FFFFFF")
                          .encode(**geo, text="texto:N"))
     mapa = (alt.layer(*capas).project(type="mercator").properties(height=640)
-            .configure_view(stroke=None).configure(background="#FFFFFF"))
+            .configure_view(stroke=None).configure(background="#081A24"))
     st.altair_chart(mapa, use_container_width=True)
     leyenda = " ".join(
         f"<span style='display:inline-flex;align-items:center;gap:6px;margin-right:16px'>"
@@ -1184,8 +1185,8 @@ def seccion_red(cuenca):
         f"background:{colores[u - 1]}'></span>Orden {u}</span>"
         for u in range(1, n_ord + 1))
     st.markdown(f"<div style='margin:4px 0 2px'>{leyenda}"
-                "<span style='color:#DC323C;font-weight:700'>- - -</span> Límite de la cuenca &nbsp; "
-                "<span style='color:#DC2626'>●</span> Punto de cierre</div>", unsafe_allow_html=True)
+                "<span style='color:#F2B544;font-weight:700'>- - -</span> Límite de la cuenca &nbsp; "
+                "<span style='color:#FF6B6B'>●</span> Punto de cierre</div>", unsafe_allow_html=True)
     if con_numeros and len(red["tramos"]) > 400:
         st.caption("Para que el mapa se lea, el número de orden solo aparece en los tramos de orden 2 o mayor "
                    "con 0,8 km o más; la tabla incluye todos los cauces. Pase el cursor sobre un cauce para ver su orden.")
