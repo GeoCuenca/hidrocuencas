@@ -17,6 +17,7 @@ Búsqueda de lugares y ríos para delimitar cuencas nuevas, con varias fuentes p
 import concurrent.futures
 import csv
 import difflib
+import math
 import os
 import re
 import time
@@ -299,6 +300,59 @@ def _fin_de_tramo(osm_id):
     via = next(e for e in js["elements"] if e["type"] == "way")
     nodos = {e["id"]: (e["lat"], e["lon"]) for e in js["elements"] if e["type"] == "node"}
     return nodos[via["nodes"][-1]]
+
+
+def _distancia_m(a, b):
+    """Distancia aproximada (m) entre dos puntos (lat, lon) cercanos."""
+    dy = (a[0] - b[0]) * 111_320.0
+    dx = (a[1] - b[1]) * 111_320.0 * math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot(dx, dy)
+
+
+def desembocadura(osm_id, nombre=None, max_tramos=80, atras_m=500.0):
+    """Sigue un río de OpenStreetMap aguas abajo, de tramo en tramo, por las vías que tienen el mismo nombre y
+    empiezan donde termina la anterior (en OpenStreetMap los ríos se dibujan en el sentido del flujo), hasta
+    donde se acaba: su desembocadura en otro río, un lago o el mar.
+
+    Devuelve el punto final, el nombre de la corriente que lo recibe (si la hay) y un punto de cierre sobre el
+    mismo río a atras_m metros aguas arriba del final: así el ajuste al cauce no salta al río que lo recibe."""
+    via = _json(requests.get(f"{URL_OSM_API}/way/{osm_id}.json", timeout=15, headers=AGENTE))["elements"][0]
+    nombre = nombre or (via.get("tags") or {}).get("name")
+    cadena, vistos, receptor = [via], {via["id"]}, None
+    for _ in range(max_tramos):
+        fin = cadena[-1]["nodes"][-1]
+        vias = _json(requests.get(f"{URL_OSM_API}/node/{fin}/ways.json", timeout=15, headers=AGENTE))["elements"]
+        agua = [w for w in vias if w["id"] not in vistos and (w.get("tags") or {}).get("waterway")]
+        sig = next((w for w in agua if w["tags"].get("name") == nombre and w["nodes"][0] == fin), None)
+        if sig is None:
+            receptor = next((w["tags"].get("name") for w in agua if w["tags"].get("name")
+                             and w["tags"].get("name") != nombre), None)
+            break
+        cadena.append(sig)
+        vistos.add(sig["id"])
+    else:
+        raise RuntimeError(f"el río tiene más de {max_tramos} tramos; se usa el final del tramo encontrado")
+    # Coordenadas de los últimos tramos, de aguas abajo hacia aguas arriba, hasta juntar atras_m metros
+    puntos = []
+    for w in reversed(cadena):
+        full = _json(requests.get(f"{URL_OSM_API}/way/{w['id']}/full.json", timeout=15, headers=AGENTE))
+        nod = {e["id"]: (e["lat"], e["lon"]) for e in full["elements"] if e["type"] == "node"}
+        coords = [nod[n] for n in w["nodes"] if n in nod]
+        puntos += coords[::-1] if not puntos else coords[::-1][1:]
+        largo = sum(_distancia_m(a, b) for a, b in zip(puntos, puntos[1:]))
+        if largo >= atras_m:
+            break
+    final = puntos[0]
+    cierre, recorrido = puntos[-1], 0.0
+    for a, b in zip(puntos, puntos[1:]):
+        d = _distancia_m(a, b)
+        if recorrido + d >= atras_m:
+            t = (atras_m - recorrido) / d
+            cierre = (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
+            break
+        recorrido += d
+    return {"final": final, "cierre": cierre, "receptor": receptor, "tramos": len(cadena), "nombre": nombre,
+            "atras_m": min(atras_m, sum(_distancia_m(a, b) for a, b in zip(puntos, puntos[1:])))}
 
 
 def buscar_photon(texto, solo_colombia, limite=10):
