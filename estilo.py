@@ -213,6 +213,11 @@ CSS = """
 [data-testid="stTextInput"] input { font-size: 1.02rem; }
 /* Lupa junto al buscador: misma altura y esquinas que la caja de texto */
 .st-key-btn_lupa button { min-height: 3.1rem; border-radius: 14px; font-size: 1.25rem; padding: 0; }
+/* En pantallas angostas Streamlit apila las columnas: la lupa se queda en la misma fila del buscador */
+.st-key-buscador [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 0.5rem; }
+.st-key-buscador [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 0% !important; width: auto !important; }
+.st-key-buscador [data-testid="stColumn"]:has(.st-key-btn_lupa) {
+  flex: 0 0 3.4rem !important; width: 3.4rem !important; min-width: 3.4rem !important; }
 
 [data-baseweb="tab-list"] { gap: 0.3rem; }
 [data-baseweb="tab"] { font-family: var(--hc-cuerpo) !important; font-weight: 600; }
