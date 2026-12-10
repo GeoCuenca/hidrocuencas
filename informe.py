@@ -1,0 +1,357 @@
+"""Mapas e imágenes para los archivos de descarga (Excel).
+
+Los mapas se dibujan con Pillow (viene con Streamlit), a partir de los mismos resultados que muestra la página:
+el contorno de la cuenca, la red de drenaje con su orden de Strahler, el cauce principal, el punto de cierre y las
+alturas del Copernicus DEM de cada celda de la cuenca. Cada mapa lleva cuadrícula de coordenadas (WGS84), flecha
+del norte, barra de escala, leyenda y la fuente de los datos.
+"""
+import io
+import math
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+ESCALA = 2  # se dibuja al doble de tamaño y se reduce: bordes suaves
+ANCHO, ALTO = 1400, 1000  # tamaño final (px)
+FONDO = (255, 255, 255)
+TINTA = (24, 38, 44)
+GRIS = (110, 125, 130)
+CUENCA_RELLENO = (226, 240, 243)
+CUENCA_BORDE = (15, 59, 63)
+CAUCE = (21, 101, 192)
+CIERRE = (220, 38, 38)
+# Colores por orden de Strahler (de los cauces pequeños a los grandes)
+COLORES_ORDEN = [(158, 202, 225), (107, 174, 214), (66, 146, 198), (33, 113, 181), (8, 81, 156), (8, 48, 107),
+                 (4, 30, 70), (2, 18, 45)]
+# Rampa de colores hipsométrica (fracción de la altura, color)
+RAMPA = [(0.00, (46, 125, 50)), (0.20, (124, 179, 66)), (0.40, (221, 208, 110)), (0.60, (191, 144, 76)),
+         (0.80, (141, 98, 64)), (0.93, (200, 190, 182)), (1.00, (250, 250, 250))]
+
+_RUTAS_FUENTE = {
+    False: ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "DejaVuSans.ttf", "arial.ttf"],
+    True: ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+           "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf", "DejaVuSans-Bold.ttf", "arialbd.ttf"],
+}
+
+
+def _fuente(tam, negrita=False):
+    tam = int(tam * ESCALA)
+    for ruta in _RUTAS_FUENTE[negrita]:
+        try:
+            return ImageFont.truetype(ruta, tam)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=tam)  # Pillow ≥ 10.1
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _png(img):
+    img = img.resize((img.width // ESCALA, img.height // ESCALA), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _paso_bonito(rango, n=5):
+    """Intervalo «redondo» (1, 2 o 5 × 10^k) para unas n divisiones del rango."""
+    crudo = rango / n
+    pot = 10 ** math.floor(math.log10(crudo))
+    for m in (1, 2, 5, 10):
+        if m * pot >= crudo:
+            return m * pot
+    return 10 * pot
+
+
+def _formato_grado(v, eje):
+    hemi = ("N" if v >= 0 else "S") if eje == "lat" else ("E" if v >= 0 else "O")
+    return f"{abs(v):.2f}° {hemi}".replace(".", ",")
+
+
+class _Lienzo:
+    """Marco del mapa: convierte (lon, lat) a píxeles conservando la proporción (km iguales en x e y)."""
+
+    def __init__(self, oeste, sur, este, norte, titulo, subtitulo):
+        self.img = Image.new("RGB", (ANCHO * ESCALA, ALTO * ESCALA), FONDO)
+        self.d = ImageDraw.Draw(self.img)
+        s = ESCALA
+        self.marco = (95 * s, 105 * s, (ANCHO - 330) * s, (ALTO - 90) * s)  # x0, y0, x1, y1
+        x0, y0, x1, y1 = self.marco
+        lat_c = (sur + norte) / 2
+        self.kx = math.cos(math.radians(lat_c))
+        ancho_g, alto_g = (este - oeste) * self.kx, (norte - sur)
+        # margen del 6 % alrededor de la cuenca y misma escala en los dos ejes
+        m = 0.06 * max(ancho_g, alto_g)
+        ancho_g, alto_g = ancho_g + 2 * m, alto_g + 2 * m
+        esc = min((x1 - x0) / ancho_g, (y1 - y0) / alto_g)
+        self.esc = esc  # píxeles por grado de latitud
+        cx, cy = (oeste + este) / 2, lat_c
+        self.lon0 = cx - (x1 - x0) / 2 / esc / self.kx
+        self.lat0 = cy + (y1 - y0) / 2 / esc
+        self.lon1 = cx + (x1 - x0) / 2 / esc / self.kx
+        self.lat1 = cy - (y1 - y0) / 2 / esc
+        self.d.text((x0, 28 * s), titulo, font=_fuente(26, True), fill=TINTA)
+        self.d.text((x0, 66 * s), subtitulo, font=_fuente(14), fill=GRIS)
+
+    def xy(self, lon, lat):
+        x0, y0, _, _ = self.marco
+        return x0 + (lon - self.lon0) * self.kx * self.esc, y0 + (self.lat0 - lat) * self.esc
+
+    def cuadricula(self):
+        """Líneas de coordenadas y sus etiquetas en el borde del marco."""
+        s = ESCALA
+        x0, y0, x1, y1 = self.marco
+        f = _fuente(12)
+        paso = _paso_bonito(max(self.lat0 - self.lat1, (self.lon1 - self.lon0)), 5)
+        v = math.ceil(self.lon0 / paso) * paso
+        while v < self.lon1:
+            x, _ = self.xy(v, self.lat0)
+            self.d.line([(x, y0), (x, y1)], fill=(214, 222, 224), width=s)
+            t = _formato_grado(v, "lon")
+            w = self.d.textlength(t, font=f)
+            self.d.text((x - w / 2, y1 + 8 * s), t, font=f, fill=GRIS)
+            v += paso
+        v = math.ceil(self.lat1 / paso) * paso
+        while v < self.lat0:
+            _, y = self.xy(self.lon0, v)
+            self.d.line([(x0, y), (x1, y)], fill=(214, 222, 224), width=s)
+            t = _formato_grado(v, "lat")
+            w = self.d.textlength(t, font=f)
+            self.d.text((x0 - w - 8 * s, y - 8 * s), t, font=f, fill=GRIS)
+            v += paso
+
+    def borde(self):
+        self.d.rectangle(self.marco, outline=TINTA, width=2 * ESCALA)
+
+    def norte_y_escala(self):
+        s = ESCALA
+        x0, y0, x1, y1 = self.marco
+        # Flecha del norte (arriba a la derecha, dentro del marco)
+        cx, cy = x1 - 45 * s, y0 + 60 * s
+        self.d.polygon([(cx, cy - 32 * s), (cx - 14 * s, cy + 12 * s), (cx, cy + 3 * s)], fill=TINTA)
+        self.d.polygon([(cx, cy - 32 * s), (cx + 14 * s, cy + 12 * s), (cx, cy + 3 * s)], fill=(255, 255, 255),
+                       outline=TINTA)
+        f = _fuente(16, True)
+        self.d.text((cx - self.d.textlength("N", font=f) / 2, cy + 14 * s), "N", font=f, fill=TINTA)
+        # Barra de escala (abajo a la izquierda, dentro del marco)
+        km_por_px = 111.32 / self.esc
+        largo_km = _paso_bonito(km_por_px * (x1 - x0) / 4, 1)
+        largo_px = largo_km / km_por_px
+        bx, by = x0 + 25 * s, y1 - 40 * s
+        mitad = largo_px / 2
+        self.d.rectangle([bx, by, bx + mitad, by + 8 * s], fill=TINTA)
+        self.d.rectangle([bx + mitad, by, bx + largo_px, by + 8 * s], fill=(255, 255, 255), outline=TINTA,
+                         width=s)
+        f = _fuente(12)
+        etiqueta = _es(f"{largo_km:g}") + " km"
+        self.d.text((bx, by + 12 * s), "0", font=f, fill=TINTA)
+        self.d.text((bx + largo_px - self.d.textlength(etiqueta, font=f) / 2, by + 12 * s), etiqueta, font=f,
+                    fill=TINTA)
+
+    def leyenda(self, elementos, titulo="Convenciones", y_inicio=None):
+        """elementos: (tipo, color, texto, grosor) con tipo «linea», «area», «punto» o «texto»."""
+        s = ESCALA
+        x = (ANCHO - 300) * s
+        y = y_inicio if y_inicio is not None else self.marco[1]
+        self.d.text((x, y), titulo, font=_fuente(16, True), fill=TINTA)
+        y += 32 * s
+        f = _fuente(13)
+        for tipo, color, texto, grosor in elementos:
+            if tipo == "linea":
+                self.d.line([(x, y + 9 * s), (x + 34 * s, y + 9 * s)], fill=color, width=max(1, int(grosor * s)))
+            elif tipo == "area":
+                self.d.rectangle([x, y, x + 34 * s, y + 18 * s], fill=color[0], outline=color[1], width=2 * s)
+            elif tipo == "punto":
+                self.d.ellipse([x + 10 * s, y + 2 * s, x + 24 * s, y + 16 * s], fill=color, outline=(255, 255, 255),
+                               width=2 * s)
+            self.d.text((x + (0 if tipo == "texto" else 46 * s), y), texto, font=f,
+                        fill=TINTA if tipo != "texto" else GRIS)
+            y += 26 * s
+        return y
+
+    def pie(self, texto):
+        s = ESCALA
+        f = _fuente(11)
+        x, y = self.marco[0], (ALTO - 42) * s
+        for linea in _partir(self.d, texto, f, (ANCHO - 120) * s)[:2]:
+            self.d.text((x, y), linea, font=f, fill=GRIS)
+            y += 16 * s
+
+
+def _partir(d, texto, fuente, ancho):
+    lineas, actual = [], ""
+    for palabra in texto.split():
+        prueba = (actual + " " + palabra).strip()
+        if d.textlength(prueba, font=fuente) <= ancho:
+            actual = prueba
+        else:
+            lineas.append(actual)
+            actual = palabra
+    if actual:
+        lineas.append(actual)
+    return lineas
+
+
+def _es(texto):
+    """Número con formato colombiano: punto de miles y coma decimal («1.234,56»)."""
+    return texto.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
+def _caja(res, red=None):
+    lats = [p[0] for p in res["contorno"]]
+    lons = [p[1] for p in res["contorno"]]
+    return min(lons), min(lats), max(lons), max(lats)
+
+
+def mapa_red(res, red, titulo, subtitulo, fuente):
+    """Mapa de la cuenca con su red de drenaje por orden de Strahler, el cauce principal y el punto de cierre."""
+    lz = _Lienzo(*_caja(res), titulo, subtitulo)
+    s = ESCALA
+    lz.cuadricula()
+    contorno = [lz.xy(lon, lat) for lat, lon in res["contorno"]]
+    lz.d.polygon(contorno, fill=CUENCA_RELLENO)
+    orden_max = max([t["orden"] for t in red["tramos"]], default=0) if red else 0
+    if red:
+        for t in sorted(red["tramos"], key=lambda t: t["orden"]):
+            u = t["orden"]
+            grosor = (0.8 + 0.9 * (u - 1)) * s
+            color = COLORES_ORDEN[min(u - 1, len(COLORES_ORDEN) - 1)]
+            pts = [lz.xy(lon, lat) for lon, lat in t["camino"]]
+            if len(pts) >= 2:
+                lz.d.line(pts, fill=color, width=max(1, int(round(grosor))), joint="curve")
+    cauce = [lz.xy(lon, lat) for lat, lon in res["cauce"]]
+    if len(cauce) >= 2:
+        lz.d.line(cauce, fill=(255, 255, 255), width=int(7 * s), joint="curve")
+        lz.d.line(cauce, fill=CAUCE, width=int(4 * s), joint="curve")
+    lz.d.line(contorno + [contorno[0]], fill=CUENCA_BORDE, width=int(2.5 * s), joint="curve")
+    cx, cy = lz.xy(res["cierre_ajustado"][1], res["cierre_ajustado"][0])
+    r = 8 * s
+    lz.d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CIERRE, outline=(255, 255, 255), width=3 * s)
+    lz.borde()
+    lz.norte_y_escala()
+    elementos = [("area", (CUENCA_RELLENO, CUENCA_BORDE), "Cuenca", 2),
+                 ("linea", CAUCE, "Cauce principal", 4), ("punto", CIERRE, "Punto de cierre", 0)]
+    if red:
+        elementos.append(("texto", None, f"Red de drenaje (umbral {red['umbral_km2']:g} km²)".replace(".", ","), 0))
+        for u in range(1, orden_max + 1):
+            elementos.append(("linea", COLORES_ORDEN[min(u - 1, len(COLORES_ORDEN) - 1)], f"Orden {u}",
+                              0.8 + 0.9 * (u - 1)))
+    y = lz.leyenda(elementos)
+    datos = [_es(f"Área: {res['area_km2']:,.2f} km²"), _es(f"Perímetro: {res['perimetro_km']:,.2f} km"),
+             _es(f"Cauce principal: {res['longitud_cauce_km']:,.2f} km"),
+             "Cierre: " + _es(f"{res['cierre_ajustado'][0]:.5f}") + "; " + _es(f"{res['cierre_ajustado'][1]:.5f}")]
+    lz.leyenda([("texto", None, t, 0) for t in datos], "Datos", y + 16 * s)
+    lz.pie(fuente)
+    return _png(lz.img)
+
+
+def _extender(rejilla, pasos=3):
+    """Copia hacia afuera las alturas del borde de la cuenca (unas celdas), para que el sombreado no marque un
+    escalón falso en el límite; el resto se llena con la media."""
+    z = rejilla.copy()
+    for _ in range(pasos):
+        vacio = np.isnan(z)
+        if not vacio.any():
+            break
+        suma = np.zeros_like(z)
+        n = np.zeros_like(z)
+        for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            vecino = np.roll(z, (dr, dc), axis=(0, 1))
+            ok = ~np.isnan(vecino)
+            suma[ok] += vecino[ok]
+            n[ok] += 1
+        llenar = vacio & (n > 0)
+        z[llenar] = suma[llenar] / n[llenar]
+    return np.where(np.isnan(z), np.nanmean(rejilla), z)
+
+
+def _color_rampa(f):
+    f = np.clip(f, 0, 1)
+    salida = np.zeros(f.shape + (3,))
+    for (f0, c0), (f1, c1) in zip(RAMPA, RAMPA[1:]):
+        m = (f >= f0) & (f <= f1)
+        t = ((f - f0) / (f1 - f0))[m][:, None]
+        salida[m] = np.array(c0) * (1 - t) + np.array(c1) * t
+    return salida
+
+
+def mapa_elevacion(res, titulo, subtitulo, fuente):
+    """Mapa de alturas de la cuenca (Copernicus DEM) con sombreado del relieve, cauce principal y punto de cierre.
+    Necesita las alturas de cada celda (res["_red"]["z"]); si no están, devuelve None."""
+    red = res.get("_red", {})
+    if "z" not in red:
+        return None
+    cel, cols, z = red["celdas"], red["cols"], np.asarray(red["z"], dtype=float)
+    filas_c, cols_c = cel // cols, cel % cols
+    r0, c0 = int(filas_c.min()), int(cols_c.min())
+    nr, nc = int(filas_c.max()) - r0 + 1, int(cols_c.max()) - c0 + 1
+    rejilla = np.full((nr, nc), np.nan)
+    rejilla[filas_c - r0, cols_c - c0] = z
+    lat_n = red["lat_norte"] - r0 * red["res_lat"]
+    lon_o = red["lon_oeste"] + c0 * red["res_lon"]
+    lz = _Lienzo(*_caja(res), titulo, subtitulo)
+    s = ESCALA
+    # Sombreado del relieve (luz del noroeste, 45° de altura)
+    relleno = _extender(rejilla)
+    lat_c = lat_n - nr / 2 * red["res_lat"]
+    dy = red["res_lat"] * 111_320.0
+    dx = red["res_lon"] * 111_320.0 * math.cos(math.radians(lat_c))
+    gy, gx = np.gradient(relleno, dy, dx)
+    pendiente = np.arctan(np.hypot(gx, gy))
+    aspecto = np.arctan2(-gx, gy)
+    az, alt = math.radians(315), math.radians(45)
+    sombra = np.sin(alt) * np.cos(pendiente) + np.cos(alt) * np.sin(pendiente) * np.cos(az - aspecto)
+    hmin, hmax = float(np.nanmin(rejilla)), float(np.nanmax(rejilla))
+    colores = _color_rampa((relleno - hmin) / max(hmax - hmin, 1e-6))
+    colores = colores * (0.55 + 0.45 * np.clip(sombra, 0, 1))[..., None]
+    rgba = np.zeros((nr, nc, 4), dtype=np.uint8)
+    rgba[..., :3] = np.clip(colores, 0, 255).astype(np.uint8)
+    rgba[..., 3] = np.where(np.isnan(rejilla), 0, 255).astype(np.uint8)
+    capa = Image.fromarray(rgba, "RGBA")
+    x_a, y_a = lz.xy(lon_o, lat_n)
+    x_b, y_b = lz.xy(lon_o + nc * red["res_lon"], lat_n - nr * red["res_lat"])
+    tam = (max(1, int(round(x_b - x_a))), max(1, int(round(y_b - y_a))))
+    color = capa.convert("RGB").resize(tam, Image.BILINEAR)  # color suave
+    mascara = capa.getchannel("A").resize(tam, Image.NEAREST)  # borde nítido: sin halo
+    capa = color.convert("RGBA")
+    capa.putalpha(mascara)
+    lz.cuadricula()
+    lz.img.paste(capa, (int(round(x_a)), int(round(y_a))), capa)
+    contorno = [lz.xy(lon, lat) for lat, lon in res["contorno"]]
+    cauce = [lz.xy(lon, lat) for lat, lon in res["cauce"]]
+    if len(cauce) >= 2:
+        lz.d.line(cauce, fill=(255, 255, 255), width=int(6 * s), joint="curve")
+        lz.d.line(cauce, fill=CAUCE, width=int(3 * s), joint="curve")
+    lz.d.line(contorno + [contorno[0]], fill=TINTA, width=int(2.5 * s), joint="curve")
+    cx, cy = lz.xy(res["cierre_ajustado"][1], res["cierre_ajustado"][0])
+    r = 8 * s
+    lz.d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CIERRE, outline=(255, 255, 255), width=3 * s)
+    lz.borde()
+    lz.norte_y_escala()
+    # Barra de colores
+    x = (ANCHO - 300) * s
+    y = lz.marco[1]
+    lz.d.text((x, y), "Altitud (m s.n.m.)", font=_fuente(16, True), fill=TINTA)
+    alto_b = 300 * s
+    yb = y + 36 * s
+    barra = _color_rampa(np.linspace(1, 0, alto_b)[:, None].repeat(28 * s, axis=1))
+    lz.img.paste(Image.fromarray(barra.astype(np.uint8), "RGB"), (x, yb))
+    lz.d.rectangle([x, yb, x + 28 * s, yb + alto_b], outline=TINTA, width=s)
+    f = _fuente(13)
+    paso = _paso_bonito(hmax - hmin, 5)
+    v = math.ceil(hmin / paso) * paso
+    while v <= hmax:
+        yy = yb + (hmax - v) / max(hmax - hmin, 1e-6) * alto_b
+        lz.d.line([(x + 28 * s, yy), (x + 36 * s, yy)], fill=TINTA, width=s)
+        lz.d.text((x + 42 * s, yy - 8 * s), f"{v:,.0f}".replace(",", "."), font=f, fill=TINTA)
+        v += paso
+    y = yb + alto_b + 30 * s
+    y = lz.leyenda([("linea", CAUCE, "Cauce principal", 3), ("linea", TINTA, "Límite de la cuenca", 2.5),
+                    ("punto", CIERRE, "Punto de cierre", 0)], "Convenciones", y)
+    datos = [_es(f"Cota mínima: {hmin:,.0f} m"), _es(f"Cota máxima: {hmax:,.0f} m"),
+             _es(f"Altitud media: {res['altitud_media_m']:,.0f} m"), _es(f"Relieve: {hmax - hmin:,.0f} m")]
+    lz.leyenda([("texto", None, t, 0) for t in datos], "Datos", y + 16 * s)
+    lz.pie(fuente)
+    return _png(lz.img)
