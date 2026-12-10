@@ -336,11 +336,9 @@ def bloque_busqueda_nueva(texto):
                "parámetros que en Onzaga y Arboledas. Puede escribir solo el nombre, «nombre, departamento» "
                "(por ejemplo «Pamplona, Norte de Santander») o «río …» / «quebrada …» para buscar corrientes. "
                "No importan las tildes ni las mayúsculas.")
-    c1, c2 = st.columns([1.3, 1])
-    solo_co = c1.toggle("Buscar solo en Colombia", value=True, key="solo_co")
-    if c2.button(f"🔎 Buscar «{texto}» en el mapa", type="primary", use_container_width=True, key="btn_buscar"):
-        st.session_state.busqueda_hecha = (texto, solo_co)
+    solo_co = st.toggle("Buscar solo en Colombia", value=True, key="solo_co")
     if st.session_state.get("busqueda_hecha") != (texto, solo_co):
+        st.caption(f"Presione la lupa 🔎 junto al buscador para buscar «{texto}» en el mapa.")
         return
     try:
         with st.spinner("Buscando en el DANE y en OpenStreetMap… (la primera búsqueda descarga el listado del DANE)"):
@@ -396,8 +394,13 @@ def pantalla_inicio():
 
     izq, _ = st.columns([3, 2])
     with izq:
-        texto = st.text_input("Buscar cuenca", placeholder="Buscar por nombre, municipio, departamento o río",
-                              label_visibility="collapsed").strip()
+        # Lupa pegada al buscador: busca el texto como cuenca nueva (DANE y OpenStreetMap)
+        c_txt, c_lupa = st.columns([11, 1.4], gap="small", vertical_alignment="center")
+        texto = c_txt.text_input("Buscar cuenca", placeholder="Buscar por nombre, municipio, departamento o río",
+                                 label_visibility="collapsed").strip()
+        if c_lupa.button("🔎", key="btn_lupa", type="primary", use_container_width=True,
+                         help="Buscar este nombre como cuenca nueva en el mapa (DANE y OpenStreetMap)") and texto:
+            st.session_state.busqueda_hecha = (texto, st.session_state.get("solo_co", True))
     busqueda = texto.lower()
     st.subheader("Cuencas disponibles")
 
