@@ -284,7 +284,25 @@ def aplicar():
     for token, valor in {"__NOCHE__": NOCHE, "__LECHO__": LECHO, "__CORRIENTE__": CORRIENTE, "__COTA__": COTA,
                          "__GLACIAR__": GLACIAR, "__NEBLINA__": NEBLINA, "__PATRON__": _patron_fondo()}.items():
         css = css.replace(token, valor)
-    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{css}{_css_marca_agua()}</style>", unsafe_allow_html=True)
+
+
+def _css_marca_agua():
+    """Marca de agua de toda la página: el texto de GeoCuenca repetido en diagonal, muy tenue, encima del contenido
+    pero sin bloquear clics (pointer-events: none). Se ve también en las capturas de pantalla e impresiones."""
+    import base64
+    try:
+        import marca
+        texto = marca.MARCA
+    except Exception:
+        texto = "GeoCuenca · Hidrología · Universidad de Pamplona"
+    svg = ("<svg xmlns='http://www.w3.org/2000/svg' width='520' height='300'>"
+           "<text x='20' y='170' transform='rotate(-24 260 150)' fill='#BDF4F8' fill-opacity='0.045' "
+           "font-family='Segoe UI, Helvetica, Arial, sans-serif' font-size='22' font-weight='700'>"
+           f"{texto}</text></svg>")
+    datos = base64.b64encode(svg.encode("utf-8")).decode()
+    return (".stApp::after { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 999990; "
+            f"background-image: url('data:image/svg+xml;base64,{datos}'); background-repeat: repeat; }}")
 
 
 def encabezado(titulo, texto, dato=None, clase="", fuentes=None):
