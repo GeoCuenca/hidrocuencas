@@ -21,7 +21,7 @@ CUENCA_BORDE = (15, 59, 63)
 CAUCE = (21, 101, 192)
 CIERRE = (220, 38, 38)
 # Colores por orden de Strahler (de los cauces pequeños a los grandes)
-COLORES_ORDEN = [(158, 202, 225), (107, 174, 214), (66, 146, 198), (33, 113, 181), (8, 81, 156), (8, 48, 107),
+COLORES_ORDEN = [(120, 180, 214), (78, 152, 204), (44, 123, 188), (24, 96, 168), (10, 70, 140), (8, 48, 107),
                  (4, 30, 70), (2, 18, 45)]
 # Rampa de colores hipsométrica (fracción de la altura, color)
 RAMPA = [(0.00, (46, 125, 50)), (0.20, (124, 179, 66)), (0.40, (221, 208, 110)), (0.60, (191, 144, 76)),
@@ -177,6 +177,8 @@ class _Lienzo:
                 self.d.line([(x, y + 9 * s), (x + 34 * s, y + 9 * s)], fill=color, width=max(1, int(grosor * s)))
             elif tipo == "area":
                 self.d.rectangle([x, y, x + 34 * s, y + 18 * s], fill=color[0], outline=color[1], width=2 * s)
+            elif tipo == "orden":
+                _insignia(self.d, x + 17 * s, y + 9 * s, grosor, color)
             elif tipo == "punto":
                 self.d.ellipse([x + 10 * s, y + 2 * s, x + 24 * s, y + 16 * s], fill=color, outline=(255, 255, 255),
                                width=2 * s)
@@ -240,6 +242,8 @@ def mapa_red(res, red, titulo, subtitulo, fuente):
         lz.d.line(cauce, fill=(255, 255, 255), width=int(7 * s), joint="curve")
         lz.d.line(cauce, fill=CAUCE, width=int(4 * s), joint="curve")
     lz.d.line(contorno + [contorno[0]], fill=CUENCA_BORDE, width=int(2.5 * s), joint="curve")
+    if red:
+        _numerar_ordenes(lz, red["tramos"])
     cx, cy = lz.xy(res["cierre_ajustado"][1], res["cierre_ajustado"][0])
     r = 8 * s
     lz.d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CIERRE, outline=(255, 255, 255), width=3 * s)
@@ -252,6 +256,8 @@ def mapa_red(res, red, titulo, subtitulo, fuente):
         for u in range(1, orden_max + 1):
             elementos.append(("linea", COLORES_ORDEN[min(u - 1, len(COLORES_ORDEN) - 1)], f"Orden {u}",
                               0.8 + 0.9 * (u - 1)))
+        elementos.append(("orden", COLORES_ORDEN[min(orden_max - 1, len(COLORES_ORDEN) - 1)],
+                          "Número = orden del cauce", orden_max))
     y = lz.leyenda(elementos)
     datos = [_es(f"Área: {res['area_km2']:,.2f} km²"), _es(f"Perímetro: {res['perimetro_km']:,.2f} km"),
              _es(f"Cauce principal: {res['longitud_cauce_km']:,.2f} km"),
@@ -259,6 +265,62 @@ def mapa_red(res, red, titulo, subtitulo, fuente):
     lz.leyenda([("texto", None, t, 0) for t in datos], "Datos", y + 16 * s)
     lz.pie(fuente)
     return _png(lz.img)
+
+
+def _insignia(d, x, y, orden, color):
+    """Círculo con el número de orden de Strahler (borde blanco para que se lea sobre los cauces)."""
+    s = ESCALA
+    r = 9 * s
+    d.ellipse([x - r, y - r, x + r, y + r], fill=color, outline=(255, 255, 255), width=2 * s)
+    f = _fuente(11, True)
+    t = str(orden)
+    caja = d.textbbox((0, 0), t, font=f)
+    d.text((x - (caja[0] + caja[2]) / 2, y - (caja[1] + caja[3]) / 2), t, font=f, fill=(255, 255, 255))
+
+
+def _punto_medio(pts):
+    """Punto a la mitad del recorrido de una polilínea (en píxeles) y su longitud."""
+    largos = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
+    total = sum(largos)
+    mitad, acum = total / 2, 0.0
+    for (a, b), l in zip(zip(pts, pts[1:]), largos):
+        if acum + l >= mitad and l > 0:
+            t = (mitad - acum) / l
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), total
+        acum += l
+    return pts[len(pts) // 2], total
+
+
+def _numerar_ordenes(lz, tramos):
+    """Pone el número de orden de Strahler sobre los cauces, a la mitad de cada tramo. Primero los órdenes altos y
+    los tramos largos; se omiten los números que se tocarían con otro o que repetirían el mismo orden muy cerca,
+    para que el mapa se pueda leer. Todos los órdenes quedan numerados al menos una vez."""
+    s = ESCALA
+    candidatos = []
+    for t in tramos:
+        pts = [lz.xy(lon, lat) for lon, lat in t["camino"]]
+        if len(pts) < 2:
+            continue
+        p, largo = _punto_medio(pts)
+        candidatos.append((t["orden"], largo, p))
+    if not candidatos:
+        return
+    orden_max = max(c[0] for c in candidatos)
+    candidatos.sort(key=lambda c: (-c[0], -c[1]))
+    puestos = []
+    vistos = set()
+    for u, largo, (x, y) in candidatos:
+        minimo = (28 if u >= 3 else 45 if u == 2 else 60) * s  # largo mínimo del tramo para numerarlo
+        if largo < minimo and u in vistos:
+            continue
+        if any(math.dist((x, y), (px, py)) < 24 * s for px, py, _ in puestos):
+            continue
+        separacion = (70 if u == orden_max else 90 if u >= 3 else 120) * s
+        if any(pu == u and math.dist((x, y), (px, py)) < separacion for px, py, pu in puestos):
+            continue
+        _insignia(lz.d, x, y, u, COLORES_ORDEN[min(u - 1, len(COLORES_ORDEN) - 1)])
+        puestos.append((x, y, u))
+        vistos.add(u)
 
 
 def _extender(rejilla, pasos=3):
