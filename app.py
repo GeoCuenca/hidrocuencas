@@ -2378,9 +2378,58 @@ def pantalla_seccion(cuenca, clave):
 
 
 # ---------------------------------------------------------------
+# 6b. COMENTARIOS (botón fijo arriba a la derecha)
+# ---------------------------------------------------------------
+URL_ISSUES = "https://github.com/GeoCuenca/hidrocuencas/issues/new"
+TIPOS_COMENTARIO = {"💡 Sugerencia de mejora": "Mejora", "🐞 Error en la página": "Error",
+                    "📊 Dato incorrecto": "Dato", "💬 Otro": "Comentario"}
+
+
+@st.dialog("Deje un comentario sobre GeoCuenca", width="large")
+def dialogo_comentarios(cuenca=None, seccion=None):
+    """Formulario de comentarios. Se envía como un «issue» del repositorio en GitHub: queda público, con fecha, y
+    el equipo puede responderlo y marcarlo como resuelto."""
+    from urllib.parse import urlencode
+    st.caption("Su comentario se publica en el repositorio del proyecto en GitHub (GeoCuenca/hidrocuencas), donde "
+               "el equipo lo lee y responde. Para enviarlo necesita una cuenta gratuita de GitHub. No escriba datos "
+               "personales: el comentario es público.")
+    tipo = st.radio("Tipo de comentario", list(TIPOS_COMENTARIO), horizontal=True, key="com_tipo")
+    lugares = ["Página de inicio y buscador"] + [f"{v[0]} {v[1]}" for v in SECCIONES.values()] + ["Otra parte"]
+    actual = 0
+    if seccion in SECCIONES:
+        actual = lugares.index(f"{SECCIONES[seccion][0]} {SECCIONES[seccion][1]}")
+    donde = st.selectbox("¿En qué parte de la página?", lugares, index=actual, key="com_donde")
+    titulo = st.text_input("Resumen en una línea", max_chars=90, key="com_titulo",
+                           placeholder="Por ejemplo: la curva hipsométrica no carga en el celular")
+    texto = st.text_area("Comentario", height=160, max_chars=3000, key="com_texto",
+                         placeholder="Cuéntenos qué mejorar o qué falló, y si es un error, qué hizo antes de que "
+                                     "apareciera.")
+    nombre = st.text_input("Nombre o curso (opcional)", max_chars=80, key="com_nombre")
+    if not (titulo.strip() and texto.strip()):
+        st.button("Abrir en GitHub para enviar", disabled=True, use_container_width=True, key="com_off",
+                  help="Escriba el resumen y el comentario.")
+        return
+    import datetime
+    cuerpo = "\n".join([
+        f"**Tipo:** {tipo}", f"**Parte de la página:** {donde}",
+        f"**Cuenca:** {cuenca['nombre']} ({cuenca['municipio']}, {cuenca['departamento']})" if cuenca else
+        "**Cuenca:** ninguna (página de inicio)",
+        f"**Enviado por:** {nombre.strip()}" if nombre.strip() else "",
+        f"**Fecha:** {datetime.date.today().isoformat()}", "", texto.strip(), "",
+        "---", "_Enviado desde el botón de comentarios de GeoCuenca (https://hidrocuencas.streamlit.app)._"])
+    url = URL_ISSUES + "?" + urlencode({"title": f"[{TIPOS_COMENTARIO[tipo]}] {titulo.strip()}", "body": cuerpo})
+    st.link_button("Abrir en GitHub para enviar", url, type="primary", use_container_width=True)
+    st.caption("Se abre GitHub en otra pestaña con su comentario ya escrito: revíselo y presione «Create» "
+               "(o «Submit new issue»).")
+
+
+# ---------------------------------------------------------------
 # 7. ¿QUÉ PANTALLA SE MUESTRA?
 # ---------------------------------------------------------------
 cid, sec = st.session_state.cuenca_id, st.session_state.seccion
+if st.button("💬 Comentarios", key="btn_comentarios",
+             help="Sugiera una mejora o reporte un error de la página"):
+    dialogo_comentarios(por_id.get(cid), sec)
 if cid not in por_id:
     pantalla_inicio()
 elif sec not in SECCIONES:
