@@ -436,6 +436,7 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
     resultado["_red"]["receptor"] = receptor[cel]
     resultado["_red"]["area_km2"] = area_acum_km2[cel].astype(np.float32)
     resultado["_red"]["paso_m"] = paso[cel].astype(np.float32)
+    resultado["_red"]["z"] = dem.reshape(-1)[cel].astype(np.float32)  # altura de cada celda (mapa de elevaciones)
     return resultado
 
 
