@@ -33,6 +33,8 @@ import urbano
 import variabilidad
 import geocodificar
 import informe
+import marca
+import metodos
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -40,7 +42,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad, geocodificar, informe) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad, geocodificar, informe, marca, metodos) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -217,6 +219,7 @@ def pie_de_pagina():
         "GeoCuenca es un proyecto académico sin ánimo de lucro de la asignatura de Hidrología, Universidad de "
         "Pamplona. Los datos pertenecen a sus entidades (IDEAM, Corponor, CAS, municipios de Arboledas y Onzaga, "
         "ESA/Copernicus y NASA) y se usan sin fines comerciales. Cada valor indica su fuente para que pueda verificarse."
+        f"<br><br>🤖 {marca.CONSTANCIA_IA}"
     )
 
 
@@ -467,6 +470,7 @@ def pantalla_menu(cuenca):
                 "datos/cuencas.json.")
         st.button("🗑️ Quitar esta cuenca de la portada", key=f'quitar_menu_{cuenca["id"]}',
                   on_click=quitar_cuenca_buscada, args=(cuenca["id"],))
+    bloque_informe_word(cuenca)
     st.subheader("¿Qué quiere consultar?")
 
     claves = list(SECCIONES)
@@ -481,6 +485,71 @@ def pantalla_menu(cuenca):
                     st.button(ACCIONES[clave], key=f"sec_{clave}", on_click=ir, args=(cuenca["id"], clave),
                               type="primary", use_container_width=True)
     pie_de_pagina()
+
+
+MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def bloque_informe_word(cuenca):
+    """Botón del menú de la cuenca: informe en Word con todos los parámetros de la página."""
+    clave = f'word_{cuenca["id"]}'
+    with st.container(border=True):
+        c1, c2 = st.columns([3, 1.6], vertical_alignment="center")
+        c1.markdown("**📄 Informe en Word de la cuenca** — todos los parámetros de la página: morfometría con sus "
+                    "fuentes, índices, curva hipsométrica, red de drenaje con el mismo mapa de la página, mapa de "
+                    "elevaciones, verificaciones, clima, variabilidad climática, métodos y fuentes.")
+        if c2.button("📄 Generar informe en Word", key=f"btn_{clave}", type="primary", use_container_width=True,
+                     help="La primera vez puede tardar 1–2 minutos (delimitación, NASA POWER, GPM IMERG y NOAA)."):
+            with st.spinner("Preparando el informe en Word: delimitación, red de drenaje, mapas, clima y "
+                            "variabilidad…"):
+                st.session_state[clave] = preparar_informe_word(cuenca)
+        if clave in st.session_state:
+            datos, avisos = st.session_state[clave]
+            if datos:
+                c2.download_button("⬇️ Descargar informe (Word)", datos, file_name=f'{cuenca["id"]}_informe.docx',
+                                   mime=MIME_DOCX, use_container_width=True, key=f"dl_{clave}")
+            for a in avisos:
+                st.caption(f"⚠️ {a}")
+
+
+def preparar_informe_word(cuenca):
+    """Reúne los mismos datos que muestra la página y arma el .docx. Devuelve (bytes o None, avisos)."""
+    import informe_word
+    avisos = []
+    try:
+        res = resultado_automatico(cuenca, mostrar_errores=False)
+        if not res:
+            avisos.append("No se pudo delimitar la cuenca: el informe no trae morfometría automática, hipsometría, "
+                          "red de drenaje ni mapas. Revise el punto de cierre en Morfometría.")
+        completa = cuenca_con_automatico(cuenca, res)
+        red = red_por_defecto(cuenca) if res else None
+        params = {k: p for k, p in completa["parametros"].items() if p["grupo"] == "morfometria"}
+        indices = calcular_indices(completa, red)
+        mapas = mapas_cuenca(cuenca, res, red)
+        comp = None
+        if res:
+            c, ref = comparacion_referencia(res)
+            if c:
+                comp = dict(c, url=ref["url"], fuente=delineacion.FUENTE_GW)
+        punto = punto_de_cierre(cuenca) or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
+        clima = variab = None
+        try:
+            clima = clima_satelital(round(punto[0], 4), round(punto[1], 4))
+        except Exception as e:
+            avisos.append(f"No se incluyó el clima medio de NASA POWER: {e}")
+        try:
+            variab = datos_variabilidad(cuenca, punto)
+        except Exception as e:
+            avisos.append(f"No se incluyó la variabilidad climática: {e}")
+        if res and cierre_provisional(cuenca):
+            avisos.append("Resultados provisionales: la cuenca se delimitó con un punto de cierre provisional.")
+        docx = informe_word.informe_cuenca(
+            cuenca, params, indices, res, red, mapas, comp, clima, variab,
+            fuentes_informe(indices, res, comp, clima, variab), fase_erosiva=fase_erosiva,
+            avisos=[a for a in avisos if a.startswith("Resultados provisionales")])
+        return docx, avisos
+    except Exception as e:
+        return None, avisos + [f"No se pudo generar el informe en Word: {e}"]
 
 
 # ---------------------------------------------------------------
@@ -537,14 +606,24 @@ def red_cache(lat, lon, radio_snap_m, area_objetivo_km2, umbral_km2, radio_max=0
     return delineacion.red_strahler(res["_red"], umbral_km2)
 
 
+def umbral_elegido(cuenca):
+    """Umbral de la red de drenaje: el que se eligió en la sección Red de drenaje o, si no se ha abierto, el de la
+    cuenca. Así la morfometría, los mapas, el Excel y el Word usan la MISMA red que se ve en la página."""
+    return st.session_state.get(f'umbral_elegido_{cuenca["id"]}', cuenca.get("umbral_red_km2", 0.1))
+
+
+def numeros_elegidos(cuenca):
+    return st.session_state.get(f'numeros_elegido_{cuenca["id"]}', True)
+
+
 def red_por_defecto(cuenca):
-    """Red de drenaje con el umbral por defecto de la cuenca (el mismo de la sección Red de drenaje al abrirla)."""
+    """Red de drenaje con el umbral elegido en la sección Red de drenaje (ver umbral_elegido)."""
     punto = punto_de_cierre(cuenca)
     if not punto:
         return None
     try:
         return red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
-                         cuenca.get("umbral_red_km2", 0.1), radio_maximo(cuenca))
+                         umbral_elegido(cuenca), radio_maximo(cuenca))
     except Exception:
         return None
 
@@ -1101,7 +1180,7 @@ MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
-def _mapas_cache(_res, _red, clave, nombre, lugar, version=3):
+def _mapas_cache(_res, _red, clave, nombre, lugar, con_numeros=True, version=4):
     """PNG de los mapas de elevaciones y de la red de drenaje. «clave» identifica la cuenca y el umbral (_res y _red
     no se usan como clave porque son grandes)."""
     import delineacion
@@ -1121,7 +1200,7 @@ def _mapas_cache(_res, _red, clave, nombre, lugar, version=3):
         mapas.append(("Red de drenaje y orden de Strahler",
                       informe.mapa_red(_res, _red, f"Red de drenaje: {nombre}", sub,
                                        dem + f" Red: celdas con área drenada ≥ {_red['umbral_km2']:g} km²; "
-                                             "orden de Strahler (1957).")))
+                                             "orden de Strahler (1957).", con_numeros=con_numeros)))
     return mapas
 
 
@@ -1132,7 +1211,8 @@ def mapas_cuenca(cuenca, res, red):
         clave = (cuenca["id"], round(res["cierre_ajustado"][0], 6), round(res["cierre_ajustado"][1], 6),
                  res["celdas"], res["resolucion_m"], red["umbral_km2"] if red else None, "z" in res["_red"])
         return _mapas_cache(res, red, clave, cuenca["nombre"],
-                            f'{cuenca["municipio"]}, {cuenca["departamento"]} ({cuenca["pais"]})')
+                            f'{cuenca["municipio"]}, {cuenca["departamento"]} ({cuenca["pais"]})',
+                            con_numeros=numeros_elegidos(cuenca))
     except Exception as e:
         st.caption(f"No se pudieron dibujar los mapas para el archivo: {e}")
         return []
@@ -1662,6 +1742,9 @@ def seccion_red(cuenca):
         help="Es el mismo umbral que se pide en QGIS (r.stream.extract, Channel network u otras herramientas). "
              "Un umbral menor genera más cauces de orden 1 y puede subir el orden de la cuenca.")
     con_numeros = c2.toggle("Mostrar el número de orden", value=True, key=f'num_{cuenca["id"]}')
+    # Se guarda la elección (fuera del widget) para que la morfometría, los mapas, el Excel y el Word usen esta red
+    st.session_state[f'umbral_elegido_{cuenca["id"]}'] = umbral
+    st.session_state[f'numeros_elegido_{cuenca["id"]}'] = con_numeros
     punto = punto_de_cierre(cuenca)
     with st.spinner("Calculando la red de drenaje y el orden de Strahler…"):
         red = red_cache(round(punto[0], 6), round(punto[1], 6), radio_snap(cuenca), area_objetivo(cuenca), umbral,
@@ -1679,7 +1762,7 @@ def seccion_red(cuenca):
     m3.metric("Densidad de drenaje", f"{red['longitud_total_km'] / area:.2f} km/km²",
               help="Dd = longitud total de cauces / área (Horton, 1945). Depende del umbral elegido.")
     m4.metric("Frecuencia de cauces", f"{n_total / area:.2f} cauces/km²",
-              help="Fs = número total de cauces / área (Horton, 1945).")
+              help="Fs = número total de cauces / área (Horton, 1932).")
 
     # Mapa de la red (Altair/Vega-Lite): límite punteado en rojo, cauces por orden y número de orden en cada tramo
     alt.data_transformers.disable_max_rows()
@@ -1727,6 +1810,13 @@ def seccion_red(cuenca):
     if con_numeros and len(red["tramos"]) > 400:
         st.caption("Para que el mapa se lea, el número de orden solo aparece en los tramos de orden 2 o mayor "
                    "con 0,8 km o más; la tabla incluye todos los cauces. Pase el cursor sobre un cauce para ver su orden.")
+    mapas = mapas_cuenca(cuenca, res, red)
+    png_red = next((png for titulo, png in mapas if "red de drenaje" in titulo.lower()), None)
+    if png_red:
+        st.download_button("🗺️ Descargar este mapa (PNG)", png_red, file_name=f'{cuenca["id"]}_red_drenaje.png',
+                           mime="image/png", key=f'png_red_{cuenca["id"]}',
+                           help="El mismo mapa de arriba (mismo umbral y números de orden), con cuadrícula de "
+                                "coordenadas, norte, escala, leyenda y fuente. Es el que va en el Excel y en el Word.")
 
     st.subheader("Leyes de Horton por orden")
     tabla = pd.DataFrame([{
@@ -1746,6 +1836,12 @@ def seccion_red(cuenca):
         "dos cauces de orden u forman uno de orden u+1 y, si se unen órdenes distintos, sigue el mayor. Relaciones de "
         "Horton (1945). Código: delineacion.py (función red_strahler). El orden y el número de cauces dependen del "
         "umbral y del DEM, así que para comparar con QGIS use el mismo umbral y el mismo punto de cierre.")
+    with st.expander("📐 Métodos con los que se calcula la red de drenaje", expanded=False):
+        st.dataframe(pd.DataFrame(metodos.METODOS_RED, columns=["Paso", "Método", "Cómo se aplica en GeoCuenca",
+                                                                "Referencia", "Código"]),
+                     use_container_width=True, hide_index=True)
+        st.caption("El umbral elegido arriba es el que usan también la morfometría, los mapas, el Excel y el informe "
+                   "en Word.")
 
 
 def seccion_calculadora(cuenca):
@@ -1791,19 +1887,11 @@ def seccion_calculadora(cuenca):
 
 
 def seccion_fuentes(cuenca):
+    st.subheader("Fuentes de datos que usa la página")
+    st.dataframe(pd.DataFrame(metodos.FUENTES_DATOS, columns=["Fuente", "Qué aporta", "Condición de uso"]),
+                 use_container_width=True, hide_index=True)
     st.markdown(
         """
-**Fuentes usadas en esta página**
-
-| Fuente | Qué aporta | Condición de uso |
-|---|---|---|
-| Copernicus DEM GLO-30 (ESA / UE) | Modelo de elevación para la delimitación automática y la morfometría | Licencia libre, citar © DLR / Airbus, Copernicus |
-| NASA POWER | Radiación, temperatura y precipitación satelitales; climograma | Libre, citar a NASA POWER Project |
-| EOT de Onzaga (2000, 2002) | Clima local y microcuencas | Documento público, citar |
-| Minambiente (2009), Santurbán | Estación IDEAM 1602005 de Arboledas | Documento público, citar |
-| POMCA río Zulia (Corponor, 2019) | Cuenca mayor del río Arboledas | Documento público, citar |
-| Gobernación de Norte de Santander | Nacimiento y desembocadura del río Arboledas | Documento público, citar |
-
 **Fuentes recomendadas para ampliar**
 
 | Fuente | Qué aportaría | Condición de uso |
@@ -1813,6 +1901,15 @@ def seccion_fuentes(cuenca):
 | HydroSHEDS | Límites de cuencas y ríos a nivel mundial | v2: CC BY 4.0, citar |
 """
     )
+    st.subheader("Métodos")
+    columnas = ["Paso o dato", "Método", "Cómo se aplica en GeoCuenca", "Referencia", "Código"]
+    for titulo, lista in (("Red de drenaje (método principal)", metodos.METODOS_RED),
+                          ("Delimitación, morfometría e hipsometría", metodos.METODOS_CUENCA),
+                          ("Clima, variabilidad y lluvia", metodos.METODOS_CLIMA)):
+        st.markdown(f"**{titulo}**")
+        st.dataframe(pd.DataFrame(lista, columns=columnas), use_container_width=True, hide_index=True)
+    st.subheader("Constancia de uso de inteligencia artificial")
+    st.info(f"🤖 {marca.CONSTANCIA_IA}")
     st.subheader("Clasificación de los datos")
     st.write("🟢 Dato oficial: tal cual lo publica la entidad.")
     st.write("🔵 Calculado por el equipo: se indica fórmula, datos de entrada y referencia.")
