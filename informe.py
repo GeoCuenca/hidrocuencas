@@ -64,6 +64,13 @@ def _fuente(tam, negrita=False):
 
 def _png(img):
     img = img.resize((img.width // ESCALA, img.height // ESCALA), Image.LANCZOS)
+    try:  # marca de agua de GeoCuenca (marca.py), clara sobre fondo oscuro y gris sobre fondo blanco
+        import marca
+        oscuro = sum(img.getpixel((5, 5))[:3]) < 300
+        img = marca.sobre_imagen(img, color=(190, 215, 222) if oscuro else (120, 132, 138),
+                                 opacidad=0.07 if oscuro else 0.08)
+    except Exception:
+        pass
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -87,8 +94,13 @@ def _formato_grado(v, eje):
 class _Lienzo:
     """Marco del mapa: convierte (lon, lat) a píxeles conservando la proporción (km iguales en x e y)."""
 
-    def __init__(self, oeste, sur, este, norte, titulo, subtitulo):
-        self.img = Image.new("RGB", (ANCHO * ESCALA, ALTO * ESCALA), FONDO)
+    def __init__(self, oeste, sur, este, norte, titulo, subtitulo, tema=None):
+        tema = tema or {}
+        self.fondo = tema.get("fondo", FONDO)
+        self.tinta = tema.get("tinta", TINTA)
+        self.gris = tema.get("gris", GRIS)
+        self.rejilla = tema.get("rejilla", (214, 222, 224))
+        self.img = Image.new("RGB", (ANCHO * ESCALA, ALTO * ESCALA), self.fondo)
         self.d = ImageDraw.Draw(self.img)
         s = ESCALA
         self.marco = (95 * s, 105 * s, (ANCHO - 330) * s, (ALTO - 90) * s)  # x0, y0, x1, y1
@@ -106,8 +118,8 @@ class _Lienzo:
         self.lat0 = cy + (y1 - y0) / 2 / esc
         self.lon1 = cx + (x1 - x0) / 2 / esc / self.kx
         self.lat1 = cy - (y1 - y0) / 2 / esc
-        self.d.text((x0, 28 * s), titulo, font=_fuente(26, True), fill=TINTA)
-        self.d.text((x0, 66 * s), subtitulo, font=_fuente(14), fill=GRIS)
+        self.d.text((x0, 28 * s), titulo, font=_fuente(26, True), fill=self.tinta)
+        self.d.text((x0, 66 * s), subtitulo, font=_fuente(14), fill=self.gris)
 
     def xy(self, lon, lat):
         x0, y0, _, _ = self.marco
@@ -122,54 +134,54 @@ class _Lienzo:
         v = math.ceil(self.lon0 / paso) * paso
         while v < self.lon1:
             x, _ = self.xy(v, self.lat0)
-            self.d.line([(x, y0), (x, y1)], fill=(214, 222, 224), width=s)
+            self.d.line([(x, y0), (x, y1)], fill=self.rejilla, width=s)
             t = _formato_grado(v, "lon")
             w = self.d.textlength(t, font=f)
-            self.d.text((x - w / 2, y1 + 8 * s), t, font=f, fill=GRIS)
+            self.d.text((x - w / 2, y1 + 8 * s), t, font=f, fill=self.gris)
             v += paso
         v = math.ceil(self.lat1 / paso) * paso
         while v < self.lat0:
             _, y = self.xy(self.lon0, v)
-            self.d.line([(x0, y), (x1, y)], fill=(214, 222, 224), width=s)
+            self.d.line([(x0, y), (x1, y)], fill=self.rejilla, width=s)
             t = _formato_grado(v, "lat")
             w = self.d.textlength(t, font=f)
-            self.d.text((x0 - w - 8 * s, y - 8 * s), t, font=f, fill=GRIS)
+            self.d.text((x0 - w - 8 * s, y - 8 * s), t, font=f, fill=self.gris)
             v += paso
 
     def borde(self):
-        self.d.rectangle(self.marco, outline=TINTA, width=2 * ESCALA)
+        self.d.rectangle(self.marco, outline=self.tinta, width=2 * ESCALA)
 
     def norte_y_escala(self):
         s = ESCALA
         x0, y0, x1, y1 = self.marco
         # Flecha del norte (arriba a la derecha, dentro del marco)
         cx, cy = x1 - 45 * s, y0 + 60 * s
-        self.d.polygon([(cx, cy - 32 * s), (cx - 14 * s, cy + 12 * s), (cx, cy + 3 * s)], fill=TINTA)
-        self.d.polygon([(cx, cy - 32 * s), (cx + 14 * s, cy + 12 * s), (cx, cy + 3 * s)], fill=(255, 255, 255),
-                       outline=TINTA)
+        self.d.polygon([(cx, cy - 32 * s), (cx - 14 * s, cy + 12 * s), (cx, cy + 3 * s)], fill=self.tinta)
+        self.d.polygon([(cx, cy - 32 * s), (cx + 14 * s, cy + 12 * s), (cx, cy + 3 * s)], fill=self.fondo,
+                       outline=self.tinta)
         f = _fuente(16, True)
-        self.d.text((cx - self.d.textlength("N", font=f) / 2, cy + 14 * s), "N", font=f, fill=TINTA)
+        self.d.text((cx - self.d.textlength("N", font=f) / 2, cy + 14 * s), "N", font=f, fill=self.tinta)
         # Barra de escala (abajo a la izquierda, dentro del marco)
         km_por_px = 111.32 / self.esc
         largo_km = _paso_bonito(km_por_px * (x1 - x0) / 4, 1)
         largo_px = largo_km / km_por_px
         bx, by = x0 + 25 * s, y1 - 40 * s
         mitad = largo_px / 2
-        self.d.rectangle([bx, by, bx + mitad, by + 8 * s], fill=TINTA)
-        self.d.rectangle([bx + mitad, by, bx + largo_px, by + 8 * s], fill=(255, 255, 255), outline=TINTA,
+        self.d.rectangle([bx, by, bx + mitad, by + 8 * s], fill=self.tinta)
+        self.d.rectangle([bx + mitad, by, bx + largo_px, by + 8 * s], fill=self.fondo, outline=self.tinta,
                          width=s)
         f = _fuente(12)
         etiqueta = _es(f"{largo_km:g}") + " km"
-        self.d.text((bx, by + 12 * s), "0", font=f, fill=TINTA)
+        self.d.text((bx, by + 12 * s), "0", font=f, fill=self.tinta)
         self.d.text((bx + largo_px - self.d.textlength(etiqueta, font=f) / 2, by + 12 * s), etiqueta, font=f,
-                    fill=TINTA)
+                    fill=self.tinta)
 
     def leyenda(self, elementos, titulo="Convenciones", y_inicio=None):
         """elementos: (tipo, color, texto, grosor) con tipo «linea», «area», «punto» o «texto»."""
         s = ESCALA
         x = (ANCHO - 300) * s
         y = y_inicio if y_inicio is not None else self.marco[1]
-        self.d.text((x, y), titulo, font=_fuente(16, True), fill=TINTA)
+        self.d.text((x, y), titulo, font=_fuente(16, True), fill=self.tinta)
         y += 32 * s
         f = _fuente(13)
         for tipo, color, texto, grosor in elementos:
@@ -180,20 +192,28 @@ class _Lienzo:
             elif tipo == "orden":
                 _insignia(self.d, x + 17 * s, y + 9 * s, grosor, color)
             elif tipo == "punto":
-                self.d.ellipse([x + 10 * s, y + 2 * s, x + 24 * s, y + 16 * s], fill=color, outline=(255, 255, 255),
-                               width=2 * s)
+                self.d.ellipse([x + 10 * s, y + 2 * s, x + 24 * s, y + 16 * s], fill=color,
+                               outline=(6, 20, 27) if self.fondo != FONDO else (255, 255, 255), width=2 * s)
+            elif tipo == "discontinua":
+                _discontinua(self.d, [(x, y + 9 * s), (x + 34 * s, y + 9 * s)], color, max(1, int(grosor * s)))
             self.d.text((x + (0 if tipo == "texto" else 46 * s), y), texto, font=f,
-                        fill=TINTA if tipo != "texto" else GRIS)
+                        fill=self.tinta if tipo != "texto" else self.gris)
             y += 26 * s
         return y
 
     def pie(self, texto):
         s = ESCALA
         f = _fuente(11)
-        x, y = self.marco[0], (ALTO - 42) * s
+        x, y = self.marco[0], (ALTO - 52) * s
         for linea in _partir(self.d, texto, f, (ANCHO - 120) * s)[:2]:
-            self.d.text((x, y), linea, font=f, fill=GRIS)
+            self.d.text((x, y), linea, font=f, fill=self.gris)
             y += 16 * s
+        try:
+            import marca
+            self.d.text((x, (ALTO - 20) * s), f"{marca.MARCA} — {marca.CONSTANCIA_IA_CORTA}", font=_fuente(10, True),
+                        fill=self.gris)
+        except Exception:
+            pass
 
 
 def _partir(d, texto, fuente, ancho):
@@ -221,47 +241,96 @@ def _caja(res, red=None):
     return min(lons), min(lats), max(lons), max(lats)
 
 
-def mapa_red(res, red, titulo, subtitulo, fuente):
-    """Mapa de la cuenca con su red de drenaje por orden de Strahler, el cauce principal y el punto de cierre."""
-    lz = _Lienzo(*_caja(res), titulo, subtitulo)
+# Mapa de la red con el MISMO aspecto que el mapa de la sección «Red de drenaje» de la página (app.py, seccion_red):
+# fondo oscuro, cauces por orden con la misma paleta y grosor, límite punteado ámbar, punto de cierre rojo y el número
+# de orden en blanco a la mitad de cada tramo.
+FONDO_RED = (8, 26, 36)          # #081A24
+LIMITE_RED = (242, 181, 68)      # #F2B544
+CIERRE_RED = (255, 107, 107)     # #FF6B6B
+CONTORNO_TEXTO = (6, 20, 27)     # #06141B
+COLORES_ORDEN_PAGINA = [(43, 101, 120), (47, 142, 163), (51, 180, 199), (56, 211, 227), (127, 230, 240),
+                        (189, 244, 248), (232, 252, 253), (255, 255, 255)]
+TEMA_OSCURO = {"fondo": FONDO_RED, "tinta": (232, 244, 246), "gris": (150, 178, 186), "rejilla": (28, 52, 63)}
+
+
+def _color_pagina(u):
+    return COLORES_ORDEN_PAGINA[min(u, len(COLORES_ORDEN_PAGINA)) - 1]
+
+
+def _discontinua(d, pts, color, ancho, raya=6, hueco=4):
+    """Línea punteada (raya y hueco en píxeles finales, como strokeDash=[6, 4] del mapa de la página)."""
+    raya, hueco = raya * ESCALA, hueco * ESCALA
+    dibujando, resto = True, raya
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        largo = math.dist((x0, y0), (x1, y1))
+        pos = 0.0
+        while pos < largo:
+            paso = min(resto, largo - pos)
+            if dibujando:
+                a, b = pos / largo, (pos + paso) / largo
+                d.line([(x0 + a * (x1 - x0), y0 + a * (y1 - y0)), (x0 + b * (x1 - x0), y0 + b * (y1 - y0))],
+                       fill=color, width=ancho)
+            pos += paso
+            resto -= paso
+            if resto <= 1e-9:
+                dibujando = not dibujando
+                resto = raya if dibujando else hueco
+
+
+def etiquetas_orden(tramos):
+    """Los mismos números de orden que pone la página: a la mitad de cada tramo; si hay más de 400 tramos, solo los de
+    orden 2 o mayor con 0,8 km o más (para que el mapa se lea)."""
+    muchos = len(tramos) > 400
+    return [(t["camino"][len(t["camino"]) // 2][0], t["camino"][len(t["camino"]) // 2][1], t["orden"])
+            for t in tramos if len(t["camino"]) > 1
+            and (not muchos or (t["orden"] >= 2 and t["longitud_km"] >= 0.8))]
+
+
+def mapa_red(res, red, titulo, subtitulo, fuente, con_numeros=True):
+    """Mapa de la red de drenaje igual al de la página: mismos colores, grosores, límite, punto de cierre y números de
+    orden, con la misma red (mismo umbral). Se agregan cuadrícula de coordenadas, norte, escala, leyenda y fuente."""
+    lz = _Lienzo(*_caja(res), titulo, subtitulo, tema=TEMA_OSCURO)
     s = ESCALA
     lz.cuadricula()
     contorno = [lz.xy(lon, lat) for lat, lon in res["contorno"]]
-    lz.d.polygon(contorno, fill=CUENCA_RELLENO)
     orden_max = max([t["orden"] for t in red["tramos"]], default=0) if red else 0
     if red:
         for t in sorted(red["tramos"], key=lambda t: t["orden"]):
             u = t["orden"]
-            grosor = (0.8 + 0.9 * (u - 1)) * s
-            color = COLORES_ORDEN[min(u - 1, len(COLORES_ORDEN) - 1)]
             pts = [lz.xy(lon, lat) for lon, lat in t["camino"]]
             if len(pts) >= 2:
-                lz.d.line(pts, fill=color, width=max(1, int(round(grosor))), joint="curve")
-    cauce = [lz.xy(lon, lat) for lat, lon in res["cauce"]]
-    if len(cauce) >= 2:
-        lz.d.line(cauce, fill=(255, 255, 255), width=int(7 * s), joint="curve")
-        lz.d.line(cauce, fill=CAUCE, width=int(4 * s), joint="curve")
-    lz.d.line(contorno + [contorno[0]], fill=CUENCA_BORDE, width=int(2.5 * s), joint="curve")
-    if red:
-        _numerar_ordenes(lz, red["tramos"])
+                lz.d.line(pts, fill=_color_pagina(u), width=max(1, int(round((0.8 + 0.7 * (u - 1)) * 1.3 * s))),
+                          joint="curve")
+    _discontinua(lz.d, contorno + [contorno[0]], LIMITE_RED, int(2 * 1.3 * s))
+    if red and con_numeros:
+        f = _fuente(12, True)
+        for lon, lat, u in etiquetas_orden(red["tramos"]):
+            x, y = lz.xy(lon, lat)
+            texto = str(u)
+            caja = lz.d.textbbox((0, 0), texto, font=f)
+            lz.d.text((x - (caja[0] + caja[2]) / 2, y - (caja[1] + caja[3]) / 2), texto, font=f,
+                      fill=(255, 255, 255), stroke_width=int(1.6 * s), stroke_fill=CONTORNO_TEXTO)
     cx, cy = lz.xy(res["cierre_ajustado"][1], res["cierre_ajustado"][0])
-    r = 8 * s
-    lz.d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CIERRE, outline=(255, 255, 255), width=3 * s)
+    r = 7 * s
+    lz.d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CIERRE_RED, outline=CONTORNO_TEXTO, width=int(1.5 * s))
     lz.borde()
     lz.norte_y_escala()
-    elementos = [("area", (CUENCA_RELLENO, CUENCA_BORDE), "Cuenca", 2),
-                 ("linea", CAUCE, "Cauce principal", 4), ("punto", CIERRE, "Punto de cierre", 0)]
+    elementos = []
     if red:
         elementos.append(("texto", None, f"Red de drenaje (umbral {red['umbral_km2']:g} km²)".replace(".", ","), 0))
         for u in range(1, orden_max + 1):
-            elementos.append(("linea", COLORES_ORDEN[min(u - 1, len(COLORES_ORDEN) - 1)], f"Orden {u}",
-                              0.8 + 0.9 * (u - 1)))
-        elementos.append(("orden", COLORES_ORDEN[min(orden_max - 1, len(COLORES_ORDEN) - 1)],
-                          "Número = orden del cauce", orden_max))
+            elementos.append(("linea", _color_pagina(u), f"Orden {u}", (0.8 + 0.7 * (u - 1)) * 1.3))
+        if con_numeros:
+            elementos.append(("texto", None, "Número sobre el cauce = orden de Strahler", 0))
+    elementos += [("discontinua", LIMITE_RED, "Límite de la cuenca", 2.6), ("punto", CIERRE_RED, "Punto de cierre", 0)]
     y = lz.leyenda(elementos)
-    datos = [_es(f"Área: {res['area_km2']:,.2f} km²"), _es(f"Perímetro: {res['perimetro_km']:,.2f} km"),
-             _es(f"Cauce principal: {res['longitud_cauce_km']:,.2f} km"),
-             "Cierre: " + _es(f"{res['cierre_ajustado'][0]:.5f}") + "; " + _es(f"{res['cierre_ajustado'][1]:.5f}")]
+    datos = [_es(f"Área: {res['area_km2']:,.2f} km²"), _es(f"Perímetro: {res['perimetro_km']:,.2f} km")]
+    if red and red.get("tramos"):
+        n_total = sum(f["numero"] for f in red["por_orden"])
+        datos += [f"Orden de la cuenca: {red['orden_max']}", _es(f"Número de cauces: {n_total:,}"),
+                  _es(f"Longitud de cauces: {red['longitud_total_km']:,.2f} km"),
+                  _es(f"Dd: {red['longitud_total_km'] / res['area_km2']:,.2f} km/km²")]
+    datos.append("Cierre: " + _es(f"{res['cierre_ajustado'][0]:.5f}") + "; " + _es(f"{res['cierre_ajustado'][1]:.5f}"))
     lz.leyenda([("texto", None, t, 0) for t in datos], "Datos", y + 16 * s)
     lz.pie(fuente)
     return _png(lz.img)
