@@ -10,6 +10,22 @@ from openpyxl.drawing.image import Image as ImagenXL
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+# Desde openpyxl 3.1.4 el archivo dice «Microsoft Excel Compatible / Openpyxl» en docProps/app.xml y algunas
+# versiones de Excel dibujan mal las gráficas (sin ejes, título encima). Se deja «Microsoft Excel», como hasta 3.1.3.
+try:
+    from openpyxl.packaging.extended import ExtendedProperties as _EP
+    if not getattr(_EP, "_geocuenca", False):
+        _init_original = _EP.__init__
+
+        def _init_excel(self, *args, **kwargs):
+            _init_original(self, *args, **kwargs)
+            self.Application = "Microsoft Excel"
+
+        _EP.__init__ = _init_excel
+        _EP._geocuenca = True
+except Exception:
+    pass
+
 AZUL_OSCURO = "0F3B3F"
 AZUL = "1D6E8C"
 GRIS_CLARO = "E4ECEA"
@@ -76,10 +92,19 @@ def _estilo_grafica(g, titulo, x_titulo, y_titulo, ancho=17, alto=9):
     g.y_axis.title = y_titulo
     g.width, g.height = ancho, alto
     g.legend.position = "b"
+    g.legend.overlay = False
     g.y_axis.majorGridlines = ChartLines()
     # openpyxl 3.1 oculta los ejes si no se pide lo contrario
     g.x_axis.delete = False
     g.y_axis.delete = False
+    return g
+
+
+def _dispersion():
+    """Gráfica XY válida para Excel: el esquema de Office exige «scatterStyle» (openpyxl no lo escribe si no se da;
+    LibreOffice abre el archivo igual, pero Excel lo marca como contenido con problemas). Eje X abajo."""
+    g = ScatterChart(scatterStyle="lineMarker")
+    g.x_axis.axPos = "b"
     return g
 
 
@@ -213,7 +238,7 @@ def libro_morfometria(cuenca, params, indices, res=None, red=None, mapas=None, c
                {1: "#,##0.0", 2: "#,##0.000", 3: "#,##0.000", 4: "0.0000", 5: "0.0000"},
                nota=f'Integral hipsométrica: {res["integral_hipsometrica"]:.3f} (Pike y Wilson, 1971).')
         f0, f1 = fila + 1, fila + len(filas)
-        g = _estilo_grafica(ScatterChart(), "Curva hipsométrica", "Área relativa sobre la cota (a/A)",
+        g = _estilo_grafica(_dispersion(), "Curva hipsométrica", "Área relativa sobre la cota (a/A)",
                             "Altura relativa (h/H)", 16, 11)
         g.style = 13
         g.series.append(_serie_xy(ws, 4, 5, f0, f1, "Cuenca", "1D6E8C", suave=True, ancho_linea=2.75))
@@ -221,7 +246,7 @@ def libro_morfometria(cuenca, params, indices, res=None, red=None, mapas=None, c
         g.y_axis.scaling.min, g.y_axis.scaling.max = 0, 1
         g.x_axis.number_format = g.y_axis.number_format = "0.0"
         ws.add_chart(g, "G4")
-        g2 = _estilo_grafica(ScatterChart(), "Curva hipsométrica en valores absolutos", "Área sobre la cota (km²)",
+        g2 = _estilo_grafica(_dispersion(), "Curva hipsométrica en valores absolutos", "Área sobre la cota (km²)",
                              "Cota (m s.n.m.)", 16, 11)
         g2.series.append(_serie_xy(ws, 3, 1, f0, f1, "Cuenca", "0F3B3F", suave=True, ancho_linea=2.75))
         g2.x_axis.scaling.min = 0
@@ -389,7 +414,7 @@ def libro_lluvia(cuenca, origen, maximos, gumbel, p24, eq, tabla_idf, sim=None, 
            "Intensidad máxima media (mm/h) para cada duración y periodo de retorno.")
     f0, f1 = fila + 1, fila + len(filas)
     paleta = ["9ECAE1", "6BAED6", "4292C6", "2171B5", "08519C", "08306B", "D9480F", "7F2704"]
-    g = _estilo_grafica(ScatterChart(), "Curvas intensidad-duración-frecuencia", "Duración (min)",
+    g = _estilo_grafica(_dispersion(), "Curvas intensidad-duración-frecuencia", "Duración (min)",
                         "Intensidad (mm/h)", 20, 12)
     for k in range(2, len(enc) + 1):
         g.series.append(_serie_xy(ws, 1, k, f0, f1, enc[k - 1], paleta[(k - 2) % len(paleta)], suave=True,
@@ -442,7 +467,7 @@ def libro_lluvia(cuenca, origen, maximos, gumbel, p24, eq, tabla_idf, sim=None, 
                           "Caudal (m³/s)"], filas, [12, 12, 22, 20, 16], {1: "0.000", 3: "0.00", 4: "0.00", 5: "0.000"},
                f"La lluvia de cada fila es la caída en el intervalo que termina en ese tiempo (Δt = {dt * 60:g} min).")
         f0, f1 = fila + 1, fila + len(filas)
-        g = _estilo_grafica(ScatterChart(), "Hidrograma de la creciente", "Tiempo (h)", "Caudal (m³/s)", 20, 10)
+        g = _estilo_grafica(_dispersion(), "Hidrograma de la creciente", "Tiempo (h)", "Caudal (m³/s)", 20, 10)
         g.series.append(_serie_xy(ws, 1, 5, f0, f1, "Caudal", "1D6E8C", suave=True, ancho_linea=2.75))
         g.x_axis.scaling.min = 0
         g.y_axis.scaling.min = 0
@@ -544,7 +569,7 @@ def hojas_variabilidad(wb, cuenca, punto, anual_df, mensual_df, normales, tenden
         g.gapWidth = 40
         g.legend = None
         ws.add_chart(g, f"K{fila_g}")
-        g2 = _estilo_grafica(ScatterChart(), f"{cfg['nombre']} anual ({cfg['unidad']})", "Año",
+        g2 = _estilo_grafica(_dispersion(), f"{cfg['nombre']} anual ({cfg['unidad']})", "Año",
                              cfg["columna"], 20, 8.5)
         g2.series.append(_serie_xy(ws, 1, c_val, f0, f1, cfg["nombre"], colores[var][1], marcador=True))
         g2.x_axis.number_format = "0"
