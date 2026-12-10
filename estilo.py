@@ -211,6 +211,8 @@ CSS = """
 [data-testid="stTextInput"] [data-baseweb="input"]:focus-within { border-color: var(--hc-corriente);
   box-shadow: 0 0 0 3px rgba(56, 211, 227, 0.18); }
 [data-testid="stTextInput"] input { font-size: 1.02rem; }
+/* Lupa junto al buscador: misma altura y esquinas que la caja de texto */
+.st-key-btn_lupa button { min-height: 3.1rem; border-radius: 14px; font-size: 1.25rem; padding: 0; }
 
 [data-baseweb="tab-list"] { gap: 0.3rem; }
 [data-baseweb="tab"] { font-family: var(--hc-cuerpo) !important; font-weight: 600; }
