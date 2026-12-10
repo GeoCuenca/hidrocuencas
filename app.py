@@ -32,6 +32,7 @@ import coberturas
 import urbano
 import variabilidad
 import geocodificar
+import informe
 
 try:  # la exportación a Excel necesita openpyxl; si el servidor aún no la instaló, se ofrece CSV
     import exportar
@@ -39,7 +40,7 @@ except ImportError:
     exportar = None
 
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
-for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad, geocodificar) + ((exportar,) if exportar else ()):
+for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad, geocodificar, informe) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
 
 # ---------------------------------------------------------------
@@ -487,7 +488,7 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=7):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=8):
     # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos.
     # radio_max puede ser (radio, True) para las cuencas buscadas: ventana a la medida de la cuenca de Global
     # Watersheds y DEM remuestreado si la cuenca es muy grande (ver radio_maximo).
@@ -1092,13 +1093,162 @@ def seccion_morfometria(cuenca):
         st.download_button("⬇️ Descargar morfometría (CSV)", csv.to_csv(index=False, sep=";", decimal=",")
                            .encode("utf-8-sig"), file_name=f'{cuenca["id"]}_morfometria.csv', mime="text/csv")
         return
-    st.download_button(
-        "⬇️ Descargar morfometría (Excel)",
-        exportar.libro_morfometria(original, params, indices, res, red),
-        file_name=f'{cuenca["id"]}_morfometria.xlsx',
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary",
-        help="Libro de Excel con hojas: Resumen, Parámetros, Índices, Curva hipsométrica, Red de drenaje y "
-             "Verificación QGIS.")
+    bloque_descargas(original, params, indices, res, red)
+
+
+# ---------- Archivos de descarga: mapas, gráficas e informe completo ----------
+MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@st.cache_data(show_spinner=False, max_entries=12)
+def _mapas_cache(_res, _red, clave, nombre, lugar, version=1):
+    """PNG de los mapas de elevaciones y de la red de drenaje. «clave» identifica la cuenca y el umbral (_res y _red
+    no se usan como clave porque son grandes)."""
+    import delineacion
+    import informe
+    lat, lon = _res["cierre_ajustado"]
+    sub = f"{lugar}. Punto de cierre: {lat:.5f}, {lon:.5f}. Área: {_res['area_km2']:,.2f} km²."
+    sub = sub.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    dem = (f"Fuente: Copernicus DEM GLO-30 (≈{_res['resolucion_m']:.0f} m), {delineacion.LICENCIA_DEM.split('. ', 1)[-1]}. "
+           "Delimitación automática D8 con GeoCuenca. Coordenadas geográficas WGS84.")
+    mapas = []
+    elev = informe.mapa_elevacion(_res, f"Mapa de elevaciones — {nombre}", sub,
+                                  dem + " Sombreado del relieve con luz del noroeste.")
+    if elev:
+        mapas.append(("Mapa de elevaciones", elev))
+    if _red:
+        mapas.append(("Red de drenaje y orden de Strahler",
+                      informe.mapa_red(_res, _red, f"Red de drenaje — {nombre}", sub,
+                                       dem + f" Red: celdas con área drenada ≥ {_red['umbral_km2']:g} km²; "
+                                             "orden de Strahler (1957).")))
+    return mapas
+
+
+def mapas_cuenca(cuenca, res, red):
+    if not res:
+        return []
+    try:
+        clave = (cuenca["id"], round(res["cierre_ajustado"][0], 6), round(res["cierre_ajustado"][1], 6),
+                 res["celdas"], res["resolucion_m"], red["umbral_km2"] if red else None, "z" in res["_red"])
+        return _mapas_cache(res, red, clave, cuenca["nombre"],
+                            f'{cuenca["municipio"]}, {cuenca["departamento"]} ({cuenca["pais"]})')
+    except Exception as e:
+        st.caption(f"No se pudieron dibujar los mapas para el archivo: {e}")
+        return []
+
+
+def datos_variabilidad(cuenca, punto):
+    """Los mismos datos de la sección de variabilidad climática, para el informe completo."""
+    mensual, url = variabilidad_power_cache(round(punto[0], 4), round(punto[1], 4))
+    res = resultado_automatico(cuenca, mostrar_errores=False)
+    if res:
+        celdas, _ = hidrologia.celdas_imerg(res["contorno"])
+    else:
+        celdas = [(round(math.floor(punto[0] * 10) / 10 + 0.05, 2), round(math.floor(punto[1] * 10) / 10 + 0.05, 2))]
+    try:
+        precip, _ = imerg_mensual_cache(tuple(celdas), f"{pd.Timestamp.today().year - 1}1231")
+        mensual = variabilidad.unir_precipitacion(mensual, precip)
+    except Exception:
+        mensual = mensual.assign(**{"Precipitación (mm)": None})
+    serie = variabilidad.anual(mensual)
+    try:
+        fases = variabilidad.fase_anual(oni_cache())
+    except Exception:
+        fases = {}
+    normales, tendencias, resumen = {}, {}, {}
+    for var, cfg in variabilidad.VARIABLES.items():
+        col = cfg["columna"]
+        datos = serie[["anio", col]].dropna()
+        norm, _ = variabilidad.normal(serie, col)
+        normales[var] = norm
+        if datos.empty or norm is None:
+            continue
+        tendencias[var] = variabilidad.sen_mann_kendall(list(datos["anio"]), list(datos[col]))
+        if fases:
+            resumen[var] = variabilidad.resumen_enso(serie, fases, col, norm)
+    return dict(punto=punto, anual_df=serie, mensual_df=mensual, normales=normales, tendencias=tendencias,
+                fases=fases, resumen=resumen, url_power=url)
+
+
+def fuentes_informe(indices, res, comparacion=None, clima=None, variab=None):
+    """Lista de fuentes y referencias de lo que contiene el libro."""
+    import clima_nasa
+    import delineacion
+    lista = []
+    if res:
+        lista.append(f"{delineacion.FUENTE_DEM}. {delineacion.LICENCIA_DEM}. Celdas de ≈{res['resolucion_m']:.0f} m.")
+    for f in indices:
+        if f.get("Referencia") and f["Referencia"] not in lista:
+            lista.append(f["Referencia"])
+    lista += ["Strahler, A. N. (1957). Quantitative analysis of watershed geomorphology. Transactions, American "
+              "Geophysical Union, 38(6), 913–920.",
+              "Pike, R. J., y Wilson, S. E. (1971). Elevation-relief ratio, hypsometric integral, and geomorphic "
+              "area-altitude analysis. Geological Society of America Bulletin, 82(4), 1079–1084."]
+    if comparacion:
+        lista.append(f"{delineacion.FUENTE_GW}. Consulta: {comparacion.get('url', '')}")
+    if clima:
+        lista.append(f"{clima_nasa.FUENTE}. {clima_nasa.LICENCIA}. Consulta: {clima.get('url', '')}")
+    if variab:
+        lista += [f"{t}: {u}" for t, u in variabilidad.FUENTES.values()]
+        lista += [r for r in variabilidad.REFERENCIAS if r not in lista]
+    return lista
+
+
+def bloque_descargas(cuenca, params, indices, res, red):
+    """Descargas de la morfometría: libro con mapas y gráficas, e informe completo con clima y variabilidad."""
+    import delineacion
+    st.subheader("Descargas")
+    with st.spinner("Preparando los mapas y las gráficas del archivo…"):
+        mapas = mapas_cuenca(cuenca, res, red)
+    comp = None
+    if res:
+        c, ref = comparacion_referencia(res)
+        if c:
+            comp = dict(c, url=ref["url"], fuente=delineacion.FUENTE_GW)
+    c1, c2 = st.columns(2)
+    with c1:
+        st.download_button(
+            "⬇️ Morfometría con mapas y gráficas (Excel)",
+            exportar.libro_morfometria(cuenca, params, indices, res, red, mapas=mapas, comparacion=comp,
+                                       fuentes=fuentes_informe(indices, res, comp)),
+            file_name=f'{cuenca["id"]}_morfometria.xlsx', mime=MIME_XLSX, type="primary", use_container_width=True,
+            help="Hojas: Resumen, Mapas (elevaciones y red de drenaje), Parámetros, Índices, Curva hipsométrica con "
+                 "gráficas, Red de drenaje con gráficas, verificaciones (QGIS y Global Watersheds) y fuentes.")
+        for titulo, png in mapas:
+            st.download_button(f"🗺️ {titulo} (PNG)", png, file_name=f'{cuenca["id"]}_{titulo.split()[0].lower()}_'
+                               f'{"elevaciones" if "elevaciones" in titulo else "red"}.png', mime="image/png",
+                               use_container_width=True, key=f'png_{cuenca["id"]}_{titulo}')
+    with c2:
+        clave = f'informe_{cuenca["id"]}'
+        if st.button("📦 Preparar el informe completo de la cuenca", use_container_width=True, key=f"btn_{clave}",
+                     help="Un solo Excel con la morfometría, los mapas, la red de drenaje, el clima medio mensual y la "
+                          "variabilidad climática (precipitación, temperatura y radiación por año), con sus gráficas "
+                          "y fuentes. La primera vez puede tardar 1–2 minutos."):
+            punto = punto_de_cierre(cuenca) or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
+            avisos, clima, variab = [], None, None
+            with st.spinner("Consultando NASA POWER, GPM IMERG y el ONI de la NOAA…"):
+                try:
+                    clima = clima_satelital(round(punto[0], 4), round(punto[1], 4))
+                except Exception as e:
+                    avisos.append(f"Clima medio de NASA POWER: {e}")
+                try:
+                    variab = datos_variabilidad(cuenca, punto)
+                except Exception as e:
+                    avisos.append(f"Variabilidad climática: {e}")
+                st.session_state[clave] = (
+                    exportar.libro_morfometria(cuenca, params, indices, res, red, mapas=mapas, comparacion=comp,
+                                               clima=clima, variab=variab,
+                                               fuentes=fuentes_informe(indices, res, comp, clima, variab)),
+                    avisos)
+        if clave in st.session_state:
+            libro, avisos = st.session_state[clave]
+            st.download_button("⬇️ Descargar el informe completo (Excel)", libro,
+                               file_name=f'{cuenca["id"]}_informe_completo.xlsx', mime=MIME_XLSX, type="primary",
+                               use_container_width=True, key=f"dl_{clave}")
+            for a in avisos:
+                st.caption(f"⚠️ No se incluyó: {a}")
+    st.caption("Las gráficas del Excel son gráficas de Excel (se pueden editar y copiar a Word); los mapas son "
+               "imágenes con cuadrícula de coordenadas, norte, escala, leyenda y fuente.")
 
 
 @st.cache_data(show_spinner=False, ttl=7 * 24 * 3600)
@@ -1469,6 +1619,14 @@ def seccion_mapa(cuenca):
                        f"[{urbano.FUENTES['dane'][0]}]({urbano.FUENTES['dane'][1]}).")
         for aviso in (urb or {}).get("avisos", []):
             st.caption(aviso)
+        mapas = mapas_cuenca(cuenca, res, red_por_defecto(cuenca))
+        if mapas:
+            cols = st.columns(len(mapas))
+            for col, (titulo, png) in zip(cols, mapas):
+                col.download_button(f"🗺️ Descargar {titulo.lower()} (PNG)", png,
+                                    file_name=f'{cuenca["id"]}_{"elevaciones" if "elevaciones" in titulo else "red"}.png',
+                                    mime="image/png", use_container_width=True, key=f'png_mapa_{cuenca["id"]}_{titulo}')
+            st.caption("Mapas para informes, con cuadrícula de coordenadas, norte, escala, leyenda y fuente.")
     else:
         st.caption(u["nota"])
         st.caption("El límite de la cuenca aparece aquí cuando se delimita en la sección Morfometría.")
