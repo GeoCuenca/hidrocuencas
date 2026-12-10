@@ -279,6 +279,7 @@ def crear_cuenca_buscada(lugar):
         ubic = ("el extremo aguas abajo del tramo de río según el sentido de dibujo de OpenStreetMap"
                 if lugar["es_rio"] else f"el centro de «{lugar['nombre']}»")
         servicio = f"OpenStreetMap ({'Photon' if origen == 'photon' else 'Nominatim'}"
+    descripcion = lugar["descripcion"]
     osm = str(lugar.get("osm", ""))
     if lugar["es_rio"] and lugar.get("desembocadura", True) and osm[:1] in ("W", "w") and osm[1:].isdigit():
         # Cuenca completa del río: se sigue el río aguas abajo hasta su desembocadura
@@ -286,6 +287,7 @@ def crear_cuenca_buscada(lugar):
             fin = desembocadura_cache(int(osm[1:]), lugar["nombre"])
             lat, lon = fin["cierre"]
             radio = 150
+            descripcion = descripcion.replace(" Cierre en el último nodo del tramo.", "")
             hacia = f" en el {fin['receptor']}" if fin["receptor"] else ""
             ubic = (f"el río {fin['atras_m']:.0f} m aguas arriba de su desembocadura{hacia} "
                     f"({fin['final'][0]:.5f}, {fin['final'][1]:.5f}), después de seguir {fin['tramos']} tramos con el "
@@ -305,7 +307,7 @@ def crear_cuenca_buscada(lugar):
         "parametros": plantilla, "referencias": [], "radio_max_grados": 1.5,
         "punto_cierre": {"lat": lat, "lon": lon, "radio_snap_m": radio, "provisional": True,
                          "fuente": f"Punto de cierre en {ubic}, según {servicio}, consulta del {hoy}: "
-                                   f"{lugar['descripcion']}). Se ajusta a la celda con mayor acumulación de flujo "
+                                   f"{descripcion}). Se ajusta a la celda con mayor acumulación de flujo "
                                    f"dentro de {radio} m. Verifique que corresponda a la cuenca que busca."},
     }
 
@@ -482,7 +484,7 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=6):
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=7):
     # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos.
     # radio_max puede ser (radio, True) para las cuencas buscadas: ventana a la medida de la cuenca de Global
     # Watersheds y DEM remuestreado si la cuenca es muy grande (ver radio_maximo).
