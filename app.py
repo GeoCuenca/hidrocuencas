@@ -255,6 +255,11 @@ def buscar_lugares(texto, solo_colombia):
     return resultado
 
 
+@st.cache_data(show_spinner=False, max_entries=50, ttl=7 * 24 * 3600)
+def desembocadura_cache(osm_id, nombre, version=1):
+    return geocodificar.desembocadura(osm_id, nombre)
+
+
 def crear_cuenca_buscada(lugar):
     """Cuenca con la misma estructura de las del JSON: todo se calcula con la delimitación automática."""
     import copy
@@ -264,22 +269,41 @@ def crear_cuenca_buscada(lugar):
         p.update(valor=None, fuente=None, enlace=None, fecha_consulta=None, licencia=None, metodo=None,
                  tipo="calculado" if p.get("grupo") == "morfometria" else p.get("tipo"))
     radio = 300 if lugar["es_rio"] else 1000
+    lat, lon = lugar["lat"], lugar["lon"]
     hoy = datetime.date.today().isoformat()
     origen = lugar.get("origen", "nominatim")
+    nota_rio = None
     if origen == "dane":
         ubic, servicio = f"el centro de la zona urbana de «{lugar['nombre']}»", "el DANE (DIVIPOLA / MGN 2025"
     else:
         ubic = ("el extremo aguas abajo del tramo de río según el sentido de dibujo de OpenStreetMap"
                 if lugar["es_rio"] else f"el centro de «{lugar['nombre']}»")
         servicio = f"OpenStreetMap ({'Photon' if origen == 'photon' else 'Nominatim'}"
+    osm = str(lugar.get("osm", ""))
+    if lugar["es_rio"] and lugar.get("desembocadura", True) and osm[:1] in ("W", "w") and osm[1:].isdigit():
+        # Cuenca completa del río: se sigue el río aguas abajo hasta su desembocadura
+        try:
+            fin = desembocadura_cache(int(osm[1:]), lugar["nombre"])
+            lat, lon = fin["cierre"]
+            radio = 150
+            hacia = f" en el {fin['receptor']}" if fin["receptor"] else ""
+            ubic = (f"el río {fin['atras_m']:.0f} m aguas arriba de su desembocadura{hacia} "
+                    f"({fin['final'][0]:.5f}, {fin['final'][1]:.5f}), después de seguir {fin['tramos']} tramos con el "
+                    f"mismo nombre aguas abajo; así el ajuste al cauce no salta al río que lo recibe")
+        except Exception as e:
+            nota_rio = f"No se pudo seguir el río hasta su desembocadura ({str(e)[:100]}); se cierra en el tramo encontrado."
     return {
-        "id": f'busq_{lugar["osm"]}', "busqueda": True,
-        "nombre": f'Cuenca del {lugar["nombre"]}' if lugar["es_rio"] else f'Cuenca en {lugar["nombre"]}',
+        "id": f'busq_{lugar["osm"]}' + ("_d" if lugar["es_rio"] and lugar.get("desembocadura", True) else ""),
+        "busqueda": True,
+        "nombre": (f'Cuenca en {lugar["nombre"]}' if not lugar["es_rio"] else f'Cuenca del {lugar["nombre"]}'
+                   + ("" if lugar.get("desembocadura", True) or lugar["municipio"] in ("—", lugar["nombre"])
+                      else f' (tramo en {lugar["municipio"]})')),
         "corriente_principal": lugar["nombre"] if lugar["es_rio"] else None,
+        "corriente_principal_nota": nota_rio,
         "municipio": lugar["municipio"], "departamento": lugar["departamento"], "pais": lugar["pais"],
-        "autoridad_ambiental": "por identificar", "ubicacion": {"lat": lugar["lat"], "lon": lugar["lon"]},
-        "parametros": plantilla, "referencias": [], "radio_max_grados": 0.32,
-        "punto_cierre": {"lat": lugar["lat"], "lon": lugar["lon"], "radio_snap_m": radio, "provisional": True,
+        "autoridad_ambiental": "por identificar", "ubicacion": {"lat": lat, "lon": lon},
+        "parametros": plantilla, "referencias": [], "radio_max_grados": 1.5,
+        "punto_cierre": {"lat": lat, "lon": lon, "radio_snap_m": radio, "provisional": True,
                          "fuente": f"Punto de cierre en {ubic}, según {servicio}, consulta del {hoy}: "
                                    f"{lugar['descripcion']}). Se ajusta a la celda con mayor acumulación de flujo "
                                    f"dentro de {radio} m. Verifique que corresponda a la cuenca que busca."},
@@ -297,7 +321,8 @@ def quitar_cuenca_buscada(cuenca_id):
 
 
 def abrir_cuenca_buscada(lugar):
-    c = crear_cuenca_buscada(lugar)
+    with st.spinner("Siguiendo el río hasta su desembocadura…" if lugar["es_rio"] else "Preparando la cuenca…"):
+        c = crear_cuenca_buscada(lugar)
     st.session_state.cuencas_buscadas[c["id"]] = c
     ir(c["id"])
 
@@ -331,22 +356,31 @@ def bloque_busqueda_nueva(texto):
         cols = st.columns(2)
         for col, lug in zip(cols, lugares[i:i + 2]):
             with col:
-                with st.container(border=True, height=235):
+                with st.container(border=True, height=285 if lug["es_rio"] else 235):
                     lugar_txt = (f'{lug["municipio"]}, {lug["departamento"]}' if lug["municipio"] != lug["nombre"]
                                  else lug["departamento"])
                     estilo.tarjeta("🌊" if lug["es_rio"] else ("🏙️" if lug["tipo"] == "Cabecera municipal" else "📍"),
                                    lug["nombre"],
                                    f'{lug["tipo"]} · {lugar_txt} ({lug["pais"]})<br>'
-                                   + ("Cierre al final del tramo: " if lug["es_rio"] else "Centro: ")
+                                   + ("Tramo encontrado, extremo aguas abajo: " if lug["es_rio"] else "Centro: ")
                                    + f'{lug["lat"]:.5f}, {lug["lon"]:.5f}'
                                    + (" · DANE" if lug.get("origen") == "dane" else " · OpenStreetMap"))
-                    st.button("Delimitar y ver la cuenca", key=f'busq_{lug["osm"]}', on_click=abrir_cuenca_buscada,
-                              args=(lug,), type="primary", use_container_width=True)
+                    if lug["es_rio"]:
+                        st.button("Cuenca completa (hasta la desembocadura)", key=f'busq_{lug["osm"]}_d',
+                                  on_click=abrir_cuenca_buscada, args=(dict(lug, desembocadura=True),),
+                                  type="primary", use_container_width=True)
+                        st.button("Cerrar la cuenca en este tramo", key=f'busq_{lug["osm"]}',
+                                  on_click=abrir_cuenca_buscada, args=(dict(lug, desembocadura=False),),
+                                  use_container_width=True)
+                    else:
+                        st.button("Delimitar y ver la cuenca", key=f'busq_{lug["osm"]}',
+                                  on_click=abrir_cuenca_buscada, args=(lug,), type="primary",
+                                  use_container_width=True)
     if any(l["es_rio"] for l in lugares):
-        st.caption("🌊 OpenStreetMap divide los ríos en tramos: cada tarjeta de río cierra la cuenca en el extremo de "
-                   "aguas abajo de ese tramo. Elija el tramo cercano al municipio que le interesa; cuanto más aguas "
-                   "abajo, más grande la cuenca. Los 📍 municipios y poblados cierran la cuenca en el cauce principal "
-                   "más cercano a su centro.")
+        st.caption("🌊 OpenStreetMap divide los ríos en tramos. «Cuenca completa» sigue el río aguas abajo, tramo por "
+                   "tramo, hasta donde desemboca en otro río, un lago o el mar, y cierra la cuenca ahí. «Cerrar en "
+                   "este tramo» la cierra en el extremo aguas abajo del tramo encontrado (cuenca más pequeña). Los 📍 "
+                   "municipios y poblados cierran la cuenca en el cauce principal más cercano a su centro.")
     st.caption("Fuentes de esta búsqueda: " + "; ".join(geocodificar.FUENTES[f] for f in fuentes) + ".")
 
 
@@ -448,11 +482,46 @@ def pantalla_menu(cuenca):
 # ---------------------------------------------------------------
 # ---------- Delimitación automática (Copernicus DEM) ----------
 @st.cache_data(show_spinner=False, max_entries=20)
-def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=5):
-    # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos
+def delimitar_cache(lat, lon, radio_snap_m=90, area_objetivo_km2=None, radio_max=0.64, version=6):
+    # version: se sube cuando cambia lo que devuelve delineacion.py, para no reutilizar resultados viejos.
+    # radio_max puede ser (radio, True) para las cuencas buscadas: ventana a la medida de la cuenca de Global
+    # Watersheds y DEM remuestreado si la cuenca es muy grande (ver radio_maximo).
     import delineacion
+    buscada = isinstance(radio_max, tuple) and radio_max[1]
+    radio = radio_max[0] if isinstance(radio_max, tuple) else radio_max
     return delineacion.delimitar(lat, lon, radio_snap_m=radio_snap_m, area_objetivo_km2=area_objetivo_km2,
-                                 radio_max=radio_max)
+                                 radio_max=radio, referencia=buscada,
+                                 max_celdas=delineacion.MAX_CELDAS if buscada else None)
+
+
+@st.cache_data(show_spinner=False, max_entries=40, ttl=7 * 24 * 3600)
+def referencia_cache(lat, lon, version=1):
+    """Cuenca del mismo punto de cierre según Global Watersheds (MERIT-Hydro), para comparar."""
+    import delineacion
+    return delineacion.cuenca_referencia(lat, lon, timeout=45)
+
+
+def comparacion_referencia(res):
+    """Compara la cuenca calculada con la de Global Watersheds en el mismo punto de cierre (ya ajustado al cauce).
+    Devuelve (comparación, referencia) o (None, mensaje de error). Si el servicio falla, no se vuelve a consultar
+    ese punto en la misma sesión (para no hacer esperar la página en cada clic)."""
+    lat, lon = round(res["cierre_ajustado"][0], 6), round(res["cierre_ajustado"][1], 6)
+    fallas = st.session_state.setdefault("gw_fallas", {})
+    if (lat, lon) in fallas:
+        return None, fallas[(lat, lon)]
+    try:
+        ref = referencia_cache(lat, lon)
+        return _comparar_cache(res, lat, lon, res["celdas"], res["resolucion_m"]), ref
+    except Exception as e:
+        fallas[(lat, lon)] = str(e)[:160]
+        return None, fallas[(lat, lon)]
+
+
+@st.cache_data(show_spinner=False, max_entries=40)
+def _comparar_cache(_res, lat, lon, celdas, resolucion_m):
+    # _res no se usa como clave (es grande); la identifican el punto de cierre, el número de celdas y la resolución
+    import delineacion
+    return delineacion.comparar_con_referencia(_res, referencia_cache(lat, lon))
 
 
 @st.cache_data(show_spinner=False, max_entries=40)
@@ -506,8 +575,11 @@ def coincide_con_equipo(cuenca, res):
 
 
 def radio_maximo(cuenca):
-    """Medio lado máximo (grados) de la ventana del DEM. Las cuencas buscadas usan una ventana menor para que el
-    servidor no se quede sin memoria con ríos muy grandes."""
+    """Medio lado máximo (grados) de la ventana del DEM. Para las cuencas buscadas devuelve (radio, True): la ventana
+    se dimensiona con la cuenca de Global Watersheds del mismo punto y, si pasa de 4 millones de celdas, el DEM se
+    lee remuestreado (promedio) para que la cuenca salga completa sin agotar la memoria del servidor."""
+    if cuenca.get("busqueda"):
+        return (cuenca.get("radio_max_grados", 1.5), True)
     return cuenca.get("radio_max_grados", 0.64)
 
 
@@ -841,6 +913,43 @@ def verificacion_qgis(ver, cuenca, indices_web):
                "Diferencia = página − QGIS. Error relativo = |página − QGIS| / QGIS × 100.")
 
 
+def bloque_referencia(cuenca, res):
+    """Verificación independiente: la misma cuenca según Global Watersheds (MERIT-Hydro, ≈90 m)."""
+    import delineacion
+    with st.expander("🛰️ Verificación con Global Watersheds (MERIT-Hydro)", expanded=bool(cuenca.get("busqueda"))):
+        with st.spinner("Consultando Global Watersheds…"):
+            comp, ref = comparacion_referencia(res)
+        if comp is None:
+            st.caption(f"No se pudo consultar Global Watersheds en este momento ({ref}). La delimitación de la "
+                       "página no depende de ese servicio.")
+            return
+        c1, c2, c3 = st.columns(3)
+        c1.metric(f"Área GeoCuenca (Copernicus, {res['resolucion_m']:.0f} m)", f"{comp['area_km2']:,.2f} km²")
+        c2.metric("Área Global Watersheds", f"{comp['area_ref_km2']:,.0f} km²",
+                  f"{comp['diferencia_pct']:+.1f} % GeoCuenca frente a GW" if comp["diferencia_pct"] is not None else None,
+                  delta_color="off")
+        c3.metric("Coincidencia espacial", f"{comp['jaccard'] * 100:.0f} %",
+                  help="Índice de Jaccard: área común ÷ área de la unión de las dos cuencas, medido sobre la misma "
+                       "malla del DEM. 100 % = las dos cuencas son idénticas.")
+        if comp["jaccard"] >= 0.85 and abs(comp["diferencia_pct"] or 0) <= 10:
+            st.success("Las dos delimitaciones coinciden: la cuenca y su punto de cierre son consistentes.")
+        elif comp["jaccard"] >= 0.6:
+            st.info("Las dos delimitaciones se parecen, con diferencias en los bordes, normales entre un DEM de 30 m "
+                    "y uno de 90 m.")
+        else:
+            st.warning("Las dos delimitaciones NO coinciden. Lo más común es que Global Watersheds haya movido el "
+                       "punto de cierre a otro cauce de su red (en su mapa de 90 m) o que el punto quede justo en una "
+                       "confluencia. Revise el punto de cierre en el panel de arriba y compare los dos límites en la "
+                       "sección Mapa.")
+        if comp["fuera_de_ventana"]:
+            st.caption("Parte de la cuenca de Global Watersheds queda fuera del área descargada del DEM; la "
+                       "coincidencia espacial se midió solo dentro de ella.")
+        st.caption(f"Referencia: {delineacion.FUENTE_GW}, consultada en el punto de cierre ajustado "
+                   f"({res['cierre_ajustado'][0]:.5f}, {res['cierre_ajustado'][1]:.5f}). Global Watersheds ajusta el "
+                   "punto a su propia red de ríos y da el área redondeada al km². Consulta: "
+                   f"[{ref['url']}]({ref['url']}).")
+
+
 def seccion_morfometria(cuenca):
     panel_delimitacion(cuenca)
     res = resultado_automatico(cuenca)
@@ -851,8 +960,16 @@ def seccion_morfometria(cuenca):
             st.warning("La cuenca llegó al borde del área descargada: es más grande de lo que esta herramienta puede "
                        "delimitar y el resultado está INCOMPLETO. Mueva el punto de cierre aguas arriba (panel de "
                        "arriba) para trabajar con una cuenca más pequeña.")
+        if res.get("factor_remuestreo", 1) > 1:
+            st.info(f"La cuenca es grande: para que cupiera completa en la memoria del servidor, el DEM se leyó a "
+                    f"{res['resolucion_m']:.0f} m (promedio de bloques de {res['factor_remuestreo']}×"
+                    f"{res['factor_remuestreo']} celdas de 30 m). El área casi no cambia; el perímetro y las longitudes "
+                    "de cauces salen algo más cortos que con 30 m y la pendiente media algo menor.")
+        if res.get("aviso_referencia"):
+            st.caption(f'⚠️ {res["aviso_referencia"]}')
         if cierre_provisional(cuenca):
             st.warning("🟠 Resultados PROVISIONALES: dependen de un punto de cierre provisional (ver el panel de arriba).")
+        bloque_referencia(cuenca, res)
     original = cuenca
     cuenca = cuenca_con_automatico(cuenca, res)
     red = red_por_defecto(original) if res else None
@@ -1317,6 +1434,16 @@ def seccion_mapa(cuenca):
     else:
         lat_c, lon_c = u["lat"], u["lon"]
         centro_lat, centro_lon, zoom = lat_c, lon_c, 11
+    ref_gw = None
+    if res and st.toggle("Mostrar la cuenca de Global Watersheds (comparación)", value=bool(cuenca.get("busqueda")),
+                         key=f'gw_mapa_{cuenca["id"]}'):
+        comp, ref_gw = comparacion_referencia(res)
+        if comp is None:
+            st.caption(f"No se pudo consultar Global Watersheds ({ref_gw}).")
+            ref_gw = None
+        else:
+            capas.append(pdk.Layer("PathLayer", data=[{"path": a} for a in ref_gw["anillos"]], get_path="path",
+                                   get_color=[200, 150, 255], width_min_pixels=2))
     capas.append(pdk.Layer("ScatterplotLayer", data=[{"lat": lat_c, "lon": lon_c}],
                            get_position="[lon, lat]", get_fill_color=[220, 38, 38], get_radius=120))
     st.pydeck_chart(pdk.Deck(layers=capas, initial_view_state=pdk.ViewState(
@@ -1327,7 +1454,9 @@ def seccion_mapa(cuenca):
         st.warning("Este límite automático NO coincide con la cuenca delimitada por el equipo en QGIS.")
     if res:
         st.caption("🟦 Límite de la cuenca y 🔵 cauce principal, delimitados automáticamente sobre el Copernicus "
-                   "DEM GLO-30. 🔴 Punto de cierre.")
+                   "DEM GLO-30. 🔴 Punto de cierre."
+                   + (" 🟪 Línea violeta: la cuenca del mismo punto según Global Watersheds (MERIT-Hydro, ≈90 m)."
+                      if ref_gw else ""))
         if urb and urb["zonas"]:
             st.caption("🟧 Zonas urbanas (cabeceras municipales y centros poblados) con su plano de manzanas: "
                        f"[{urbano.FUENTES['dane'][0]}]({urbano.FUENTES['dane'][1]}).")
@@ -1578,12 +1707,14 @@ def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colom
 
 @st.cache_data(show_spinner=False, max_entries=12)
 def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km, en_colombia=True,
-                 version=3):
+                 version=4):
     """Red de drenaje en piezas, datos del relieve y zona urbana para la escena 3D (vuelve a leer la misma ventana
     del DEM). «version» se cambia cuando cambian los datos de la escena."""
     res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
     red_sim = hidrologia.red_simulacion(res["_red"], umbral_km2, largo_pieza_km)
-    dem, lat_n, lon_o, res_lat, res_lon, _ = delineacion.descargar_dem(lat, lon, res["radio_grados"])
+    # Misma ventana y resolución de la delimitación, para que las celdas de la red caigan en el mismo DEM
+    dem, lat_n, lon_o, res_lat, res_lon, _ = delineacion.descargar_ventana(*res["ventana"],
+                                                                         factor=res.get("factor_remuestreo", 1))
     escena = escena3d.datos_escena(res, dem, lat_n, lon_o, res_lat, res_lon, red_sim, umbral_km2)
     try:
         escena["urb"] = urbano.para_escena(escena, en_colombia)
