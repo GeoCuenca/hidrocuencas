@@ -87,6 +87,13 @@ CSS = """
     var(--hc-noche);
 }
 [data-testid="stHeader"] { background: transparent; }
+/* Sin los íconos «Fork» y GitHub de Streamlit; en su lugar va el botón de comentarios */
+[data-testid="stToolbar"], [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"] { display: none !important; }
+.st-key-btn_comentarios { position: fixed; top: 0.7rem; right: 1.1rem; z-index: 1000000; width: auto !important; }
+.st-key-btn_comentarios button { border-radius: 999px; padding: 0.35rem 0.95rem; font-weight: 600;
+  background: rgba(12, 34, 48, 0.85); border: 1px solid var(--hc-corriente); color: var(--hc-glaciar);
+  backdrop-filter: blur(10px); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
+.st-key-btn_comentarios button:hover { background: rgba(56, 211, 227, 0.18); color: #FFFFFF; }
 
 /* ---------- tipografía ---------- */
 .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea, .stApp button, .stApp td, .stApp th,
