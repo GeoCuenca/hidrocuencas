@@ -495,13 +495,14 @@ def bloque_informe_word(cuenca):
     clave = f'word_{cuenca["id"]}'
     with st.container(border=True):
         c1, c2 = st.columns([3, 1.6], vertical_alignment="center")
-        c1.markdown("**📄 Informe en Word de la cuenca** — todos los parámetros de la página: morfometría con sus "
-                    "fuentes, índices, curva hipsométrica, red de drenaje con el mismo mapa de la página, mapa de "
-                    "elevaciones, verificaciones, clima, variabilidad climática, métodos y fuentes.")
+        c1.markdown("**📄 Informe en Word de la cuenca** — todo el menú con sus gráficas y tablas: Morfometría, "
+                    "Clima (con la variabilidad climática), Mapa, Red de drenaje y Lluvia y escorrentía (curvas IDF, "
+                    "número de curva y crecientes de diseño), más los métodos y las fuentes.")
         if c2.button("📄 Generar informe en Word", key=f"btn_{clave}", type="primary", use_container_width=True,
-                     help="La primera vez puede tardar 1–2 minutos (delimitación, NASA POWER, GPM IMERG y NOAA)."):
-            with st.spinner("Preparando el informe en Word: delimitación, red de drenaje, mapas, clima y "
-                            "variabilidad…"):
+                     help="La primera vez puede tardar 2–3 minutos (delimitación, NASA POWER, GPM IMERG, NOAA, coberturas y "
+                          "suelos para el número de curva)."):
+            with st.spinner("Preparando el informe en Word: morfometría, clima, mapas, red de drenaje y lluvia y "
+                            "escorrentía…"):
                 st.session_state[clave] = preparar_informe_word(cuenca)
         if clave in st.session_state:
             datos, avisos = st.session_state[clave]
@@ -513,26 +514,29 @@ def bloque_informe_word(cuenca):
 
 
 def preparar_informe_word(cuenca):
-    """Reúne los mismos datos que muestra la página y arma el .docx. Devuelve (bytes o None, avisos)."""
+    """Reúne lo mismo que muestran las secciones del menú (Morfometría, Clima, Mapa, Red de drenaje y Lluvia y
+    escorrentía) y arma el .docx. Devuelve (bytes o None, avisos)."""
     import informe_word
     avisos = []
     try:
         res = resultado_automatico(cuenca, mostrar_errores=False)
         if not res:
             avisos.append("No se pudo delimitar la cuenca: el informe no trae morfometría automática, hipsometría, "
-                          "red de drenaje ni mapas. Revise el punto de cierre en Morfometría.")
+                          "red de drenaje, mapas ni lluvia y escorrentía. Revise el punto de cierre en Morfometría.")
         completa = cuenca_con_automatico(cuenca, res)
         red = red_por_defecto(cuenca) if res else None
         params = {k: p for k, p in completa["parametros"].items() if p["grupo"] == "morfometria"}
         indices = calcular_indices(completa, red)
         mapas = mapas_cuenca(cuenca, res, red)
-        comp = None
+        comp = ref = None
         if res:
             c, ref = comparacion_referencia(res)
             if c:
                 comp = dict(c, url=ref["url"], fuente=delineacion.FUENTE_GW)
+            else:
+                ref = None
         punto = punto_de_cierre(cuenca) or (cuenca["ubicacion"]["lat"], cuenca["ubicacion"]["lon"])
-        clima = variab = None
+        clima = variab = lluvia = None
         try:
             clima = clima_satelital(round(punto[0], 4), round(punto[1], 4))
         except Exception as e:
@@ -541,15 +545,213 @@ def preparar_informe_word(cuenca):
             variab = datos_variabilidad(cuenca, punto)
         except Exception as e:
             avisos.append(f"No se incluyó la variabilidad climática: {e}")
+        if res:
+            try:
+                lluvia = datos_lluvia_informe(cuenca, completa, res, indices)
+            except Exception as e:
+                avisos.append(f"No se incluyó la lluvia y escorrentía: {e}")
         if res and cierre_provisional(cuenca):
             avisos.append("Resultados provisionales: la cuenca se delimitó con un punto de cierre provisional.")
-        docx = informe_word.informe_cuenca(
-            cuenca, params, indices, res, red, mapas, comp, clima, variab,
-            fuentes_informe(indices, res, comp, clima, variab), fase_erosiva=fase_erosiva,
-            avisos=[a for a in avisos if a.startswith("Resultados provisionales")])
-        return docx, avisos
+        d = dict(cuenca=cuenca, params=params, indices=indices, res=res, red=red, mapas=mapas, comparacion=comp,
+                 clima=clima, variab=variab, lluvia=lluvia, punto=punto,
+                 clima_oficial=[p for p in cuenca["parametros"].values()
+                                if p["grupo"] == "clima" and p["tipo"] != "satelital" and p["valor"] is not None],
+                 fuentes=fuentes_informe(indices, res, comp, clima, variab),
+                 avisos=[a for a in avisos if a.startswith(("Resultados provisionales", "No se pudo delimitar"))])
+        d.update(datos_morfometria_informe(cuenca, completa, res, red))
+        if res:
+            d.update(datos_mapa_informe(cuenca, res, ref))
+        return informe_word.informe_cuenca(d), avisos
     except Exception as e:
         return None, avisos + [f"No se pudo generar el informe en Word: {e}"]
+
+
+def datos_morfometria_informe(original, cuenca, res, red):
+    """Las tablas de la sección Morfometría que no salen directamente de los parámetros."""
+    d = {}
+    if res:
+        d["otros"] = [("Altitud mediana de la cuenca", round(res.get("altitud_mediana_m", res["altitud_media_m"])),
+                       "m s.n.m."),
+                      ("Punto de cierre ajustado (lat, lon)",
+                       f'{res["cierre_ajustado"][0]:.5f}; {res["cierre_ajustado"][1]:.5f}'.replace(".", ","), "°"),
+                      ("Desplazamiento del punto de cierre hacia el cauce", round(res["desplazamiento_snap_m"]), "m"),
+                      ("Resolución del DEM", round(res["resolucion_m"], 1), "m"),
+                      ("Celdas de la cuenca", res["celdas"], "celdas"),
+                      ("Umbral de la red de drenaje", red["umbral_km2"] if red else res["umbral_cauces_km2"], "km²")]
+    notas = []
+    if original.get("parametros_no_cargados_qgis"):
+        notas.append(original["parametros_no_cargados_qgis"])
+    if res and hay_morfometria_equipo(original):
+        notas.append("La delimitación automática coincide con la del equipo (QGIS): los datos del equipo se conservan y "
+                     "los que faltaban se completaron con la delimitación automática."
+                     if coincide_con_equipo(original, res) else
+                     "La morfometría viene de la delimitación del equipo (QGIS); la automática se muestra solo como "
+                     "comparación.")
+    d["nota_equipo"] = " ".join(notas)
+    ver = original.get("verificacion_qgis")
+    if ver:
+        filas = []
+        for clave in ("area", "perimetro", "longitud_axial"):
+            p, q = cuenca["parametros"].get(clave), ver.get("valores", {}).get(clave)
+            if p and p["valor"] is not None and q is not None:
+                filas.append((p["nombre"], p["unidad"], p["valor"], q, round(abs(p["valor"] - q) / q * 100, 2)))
+        if filas:
+            d["ver_qgis"] = {"filas": filas, "fuente": ver["fuente"]}
+    hip = original.get("hipsometria") or {}
+    datos = hip.get("datos") or []
+    if res and res.get("hipsometria_clases"):
+        hmin, hmax = res["cota_min_m"], res["cota_max_cuenca_m"]
+        hi = res["integral_hipsometrica"]
+        resumen = [("Cuenca completa (delimitación)", round(hi, 3), fase_erosiva(hi), round(hmin),
+                    round(res["cota_mediana_m"]), round(res["altitud_media_m"]), round(hmax), round(hmax - hmin))]
+        if hip and datos:
+            linea, _, hmin_q, hmax_q = curva_desde_tabla(datos)
+            hmin_q, hmax_q = hip.get("cota_min", hmin_q), hip.get("cota_max", hmax_q)
+            d["curva_equipo"] = linea
+            resumen.append(("Reporte del equipo (QGIS)", round(hip["integral"], 3), fase_erosiva(hip["integral"]),
+                            round(hmin_q), round(hip["cota_mediana"]) if hip.get("cota_mediana") else "—", "—",
+                            round(hmax_q), round(hmax_q - hmin_q)))
+            margen = []
+            for nombre, web, q, dec, u in (
+                    ("Integral hipsométrica", hi, hip.get("integral"), 3, "—"),
+                    ("Cota mínima", hmin, hmin_q, 1, "m s.n.m."),
+                    ("Cota mediana", res.get("cota_mediana_m"), hip.get("cota_mediana"), 1, "m s.n.m."),
+                    ("Cota máxima", hmax, hmax_q, 1, "m s.n.m."), ("Relieve", hmax - hmin, hmax_q - hmin_q, 1, "m")):
+                if web is not None and q is not None:
+                    margen.append((nombre, u, round(web, dec), round(q, dec), round(web - q, dec),
+                                   round(abs(web - q) / abs(q) * 100, 2) if q else "—"))
+            d["hip_margen"] = margen
+        d["hip_resumen"] = resumen
+    equipo_aparte = original.get("morfometria_equipo")
+    if res and (hay_morfometria_equipo(original) or equipo_aparte):
+        claves = {"area": ("area_km2", 2), "perimetro": ("perimetro_km", 2), "longitud_axial": ("longitud_axial_km", 2),
+                  "longitud_cauce": ("longitud_cauce_km", 2), "longitud_total_cauces": ("longitud_total_cauces_km", 2),
+                  "cota_max": ("cota_max_cauce_m", 0), "cota_min": ("cota_min_m", 0),
+                  "cota_max_cuenca": ("cota_max_cuenca_m", 0)}
+        if equipo_aparte:
+            del claves["longitud_total_cauces"]
+            eq = {"area": equipo_aparte.get("area_km2"), "cota_min": equipo_aparte.get("cota_min_m"),
+                  "cota_max_cuenca": equipo_aparte.get("cota_max_m")}
+        else:
+            eq = {k: original["parametros"][k]["valor"] for k in claves if k in original["parametros"]}
+        d["comp_equipo"] = [(cuenca["parametros"][k]["nombre"], cuenca["parametros"][k]["unidad"],
+                             eq.get(k) if eq.get(k) is not None else "—", round(res[rk], dec))
+                            for k, (rk, dec) in claves.items() if k in cuenca["parametros"]]
+        notas = []
+        if original.get("diagnostico_area"):
+            notas.append(f'¿Por qué no coinciden las áreas? {original["diagnostico_area"]}')
+        if equipo_aparte:
+            notas.append(f'{equipo_aparte["nota"]} Equipo: {equipo_aparte["fuente"]}.')
+        d["comp_equipo_notas"] = notas
+    return d
+
+
+def datos_mapa_informe(cuenca, res, ref):
+    """El mapa de la sección Mapa (sin mapa base): cuenca, cauce, cierre, zonas urbanas y cuenca de Global Watersheds."""
+    lats = [p[0] for p in res["contorno"]]
+    lons = [p[1] for p in res["contorno"]]
+    extension = max(max(lats) - min(lats), max(lons) - min(lons), 0.005)
+    margen = 0.1 * extension
+    caja = (round(min(lons) - margen, 4), round(min(lats) - margen, 4), round(max(lons) + margen, 4),
+            round(max(lats) + margen, 4))
+    notas, urb = [], None
+    try:
+        urb = urbano_mapa_cache(caja, "colombia" in str(cuenca.get("pais", "")).lower())
+        if urb and urb["zonas"]:
+            notas.append("Zonas urbanas (cabeceras municipales y centros poblados) con su plano de manzanas: "
+                         f"{urbano.FUENTES['dane'][0]} ({urbano.FUENTES['dane'][1]}).")
+        notas += list((urb or {}).get("avisos", []))
+    except Exception as e:
+        notas.append(f"No se pudieron consultar las zonas urbanas: {e}")
+    if cierre_provisional(cuenca):
+        notas.append("Límite PROVISIONAL: se delimitó con un punto de cierre provisional.")
+    if hay_morfometria_equipo(cuenca) and not coincide_con_equipo(cuenca, res):
+        notas.append("Este límite automático NO coincide con la cuenca delimitada por el equipo en QGIS.")
+    lat, lon = res["cierre_ajustado"]
+    sub = (f'{cuenca["municipio"]}, {cuenca["departamento"]} ({cuenca["pais"]}). Punto de cierre: '
+           f'{informe._es(f"{lat:.5f}")}; {informe._es(f"{lon:.5f}")}.')
+    fuente = (f"Fuente: Copernicus DEM GLO-30 (≈{res['resolucion_m']:.0f} m), delimitación automática D8 con GeoCuenca"
+              + ("; zonas urbanas y manzanas: DANE, MGN 2025" if urb and urb["zonas"] else "")
+              + ("; cuenca de referencia: Global Watersheds (MERIT-Hydro)" if ref else "")
+              + ". Coordenadas geográficas WGS84.")
+    png = informe.mapa_ubicacion(res, f'Mapa de ubicación: {cuenca["nombre"]}', sub, fuente, urb,
+                                 ref["anillos"] if ref else None)
+    return {"mapa_ubicacion": png, "notas_mapa": notas}
+
+
+def datos_lluvia_informe(cuenca, completa, res, indices):
+    """Lo mismo que calcula la sección Lluvia y escorrentía con la opción automática (lluvia satelital IMERG y CN
+    automático), con los parámetros de la simulación que se hayan elegido en la página o, si no, los de defecto."""
+    import datetime
+    cid = cuenca["id"]
+    ss = st.session_state
+    area = valor(completa, "area")
+    d = {"avisos": []}
+    celdas, _ = hidrologia.celdas_imerg(res["contorno"])
+    maximos, urls, _ = lluvia_imerg_cache(tuple(celdas), f"{datetime.date.today().year - 1}1231")
+    if not maximos:
+        d["avisos"].append("NASA GPM IMERG no devolvió años completos para esta cuenca.")
+        return d
+    valores = [m["mm"] for m in maximos]
+    g = hidrologia.gumbel(valores)
+    p24 = {T: hidrologia.FACTOR_24H * hidrologia.gumbel_cuantil(g, T) for T in hidrologia.PERIODOS}
+    eq = hidrologia.ajustar_idf(p24)
+    d.update(maximos=maximos, valores=valores, g=g, p24=p24, eq=eq, tabla=hidrologia.tabla_idf(p24),
+             origen=f"{hidrologia.FUENTE_IMERG}. Promedio diario de {len(celdas)} celda(s) de 0,1° dentro de la cuenca, "
+                    f"{maximos[0]['anio']}–{maximos[-1]['anio']}. Consultas: " + " · ".join(urls[:3])
+                    + (" …" if len(urls) > 3 else ""))
+    tcs = {f["Índice"].replace("Tc — ", ""): f["Valor"] for f in indices
+           if f["Grupo"] == "Tiempo de concentración" and f["Valor"] is not None}
+    if not tcs or not area:
+        d["avisos"].append("Sin tiempo de concentración no se puede simular la creciente.")
+        return d
+    e = ss.get(f"sim_elegido_{cid}") or {}  # lo elegido en el simulador de la página, si se usó
+    if e:
+        metodo_tc, tc, T, dt, dur, amc, qb = e["metodo_tc"], e["tc"], e["T"], e["dt"], e["dur"], e["amc"], e["qb"]
+    else:
+        metodo_tc = "promedio de los métodos" if "promedio de los métodos" in tcs else list(tcs)[0]
+        tc, T, amc, qb = tcs[metodo_tc], 25, "II", 0.0
+        op_dt = [5, 10, 15, 20, 30, 60]
+        dt = op_dt[max(i for i, v in enumerate(op_dt) if v <= max(0.133 * tc * 60, 5))]
+        dur = min(24.0, max(dt / 60, math.ceil(tc)))
+        d["avisos"].append("La simulación usa los valores por defecto de la página (T = 25 años, Tc promedio, humedad "
+                           "media II, sin caudal base y CN automático). Si usa el simulador antes de generar el "
+                           "informe, el informe toma lo que usted elija allí.")
+    dur_min = round(dur * 60 / dt) * dt
+    cn2, origen_cn, auto = None, "", None
+    if e and not e.get("cn_auto"):
+        cn2, origen_cn = float(e["cn2"]), e["origen_cn"]
+    if not cn2:
+        try:
+            pc = punto_de_cierre(cuenca)
+            auto = cn_auto_cache(round(pc[0], 6), round(pc[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
+                                 radio_maximo(cuenca), "colombia" in str(cuenca.get("pais", "")).lower())
+        except Exception as e:
+            d["avisos"].append(f"No se pudo calcular el CN automático: {e}")
+        if auto:
+            cn2 = auto["cn"]
+            nombres = " y ".join(f[0].split(" — ")[0].split(",")[0] for f in auto["fuentes"])
+            origen_cn = f"Automático ({nombres}) con valores del TR-55 (USDA-NRCS, 1986)"
+    if not cn2:
+        return d
+    cn = min(hidrologia.cn_por_humedad(cn2, amc), 99.9)
+    sim = hidrologia.simular(eq, T, dur_min, dt, cn, area, tc, qb)
+    picos = []
+    for T_ in hidrologia.PERIODOS:
+        s_ = hidrologia.simular(eq, T_, dur_min, dt, cn, area, tc, qb)
+        picos.append({"T": T_, "p": s_["p_total"], "pe": s_["pe_total"], "q": s_["q_pico"], "t": s_["t_pico_h"],
+                      "v": s_["volumen_m3"] / 1e6})
+    d.update(T=T, cn2=cn2, origen_cn=origen_cn, cn_auto=auto, sim=sim, picos=picos, parametros_sim=[
+        ("Periodo de retorno", T, "años"), ("Duración de la tormenta", dur_min / 60, "h"),
+        ("Intervalo de cálculo Δt", dt, "min"), ("Área de la cuenca", round(area, 2), "km²"),
+        ("Tiempo de concentración", round(tc, 3), "h"), ("Método de Tc", metodo_tc, ""),
+        ("CN (condición II)", round(cn2, 1), "—"), ("Humedad antecedente", amc, ""),
+        ("CN usado", round(cn, 1), "—"), ("Caudal base", qb, "m³/s"),
+        ("Lluvia total", round(sim["p_total"], 2), "mm"), ("Lluvia efectiva", round(sim["pe_total"], 2), "mm"),
+        ("Coeficiente de escorrentía", round(sim["coef_escorrentia"], 3), "—"),
+        ("Caudal pico", round(sim["q_pico"], 2), "m³/s"), ("Hora del pico", round(sim["t_pico_h"], 2), "h"),
+        ("Volumen escurrido", round(sim["volumen_m3"]), "m³")])
+    return d
 
 
 # ---------------------------------------------------------------
@@ -2347,6 +2549,10 @@ def seccion_lluvia(cuenca):
             if cn2:
                 cn = min(cn_ := hidrologia.cn_por_humedad(cn2, amc), 99.9)
                 sim = hidrologia.simular(eq, T, dur_min, dt, cn, area, tc, qb)
+                # Se guarda lo elegido (fuera de los widgets) para que el informe en Word use la misma simulación
+                st.session_state[f"sim_elegido_{cid}"] = dict(T=T, metodo_tc=metodo_tc, tc=tc, dt=dt, dur=dur, amc=amc,
+                                                              qb=qb, cn2=cn2, origen_cn=origen_cn,
+                                                              cn_auto=modo_cn.startswith("Automático"))
                 st.markdown("---")
                 m = st.columns(6)
                 m[0].metric("Caudal pico", f"{sim['q_pico']:.1f} m³/s")
