@@ -120,7 +120,9 @@ def cuenca_referencia(lat, lon, timeout=120):
     if not anillos:
         raise ValueError("Global Watersheds no devolvió un polígono")
     todos = np.vstack(anillos)
-    return {"area_km2": float(f["properties"]["area_km2"]), "anillos": [a.tolist() for a in anillos],
+    # El área viene como texto y, desde 1.000 km², con separador de miles («3,260»)
+    area = float(str(f["properties"]["area_km2"]).replace(",", "").strip())
+    return {"area_km2": area, "anillos": [a.tolist() for a in anillos],
             "caja": (float(todos[:, 0].min()), float(todos[:, 1].min()), float(todos[:, 0].max()),
                      float(todos[:, 1].max())),
             "url": r.url}
