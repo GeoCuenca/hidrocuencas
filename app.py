@@ -2403,14 +2403,21 @@ def enviar_comentario(asunto, datos):
     if datos.get("Correo para responder"):
         cuerpo["_replyto"] = datos["Correo para responder"]
     try:
-        r = requests.post(f"https://formsubmit.co/ajax/{correo_comentarios()}", json=cuerpo, timeout=30,
+        # FormSubmit a veces tarda más de un minuto en responder
+        r = requests.post(f"https://formsubmit.co/ajax/{correo_comentarios()}", json=cuerpo, timeout=150,
                           headers={"Accept": "application/json", "Origin": "https://hidrocuencas.streamlit.app",
                                    "Referer": "https://hidrocuencas.streamlit.app/"})
-        js = r.json()
+    except requests.Timeout:
+        return False, "el servicio de correo no respondió a tiempo"
     except Exception as e:
         return False, f"no se pudo conectar con el servicio de correo ({str(e)[:120]})"
+    try:
+        js = r.json()
+    except ValueError:
+        return False, f"respuesta inesperada del servicio de correo (HTTP {r.status_code}: {r.text[:160]!r})"
     ok = str(js.get("success", "")).lower() == "true"
-    return ok, str(js.get("message", ""))
+    mensaje = str(js.get("message") or js.get("error") or "")
+    return ok, mensaje or f"respuesta del servicio: HTTP {r.status_code}, {str(js)[:200]}"
 
 
 @st.dialog("Deje un comentario sobre GeoCuenca", width="large")
@@ -2452,14 +2459,15 @@ def dialogo_comentarios(cuenca=None, seccion=None):
                  "Nombre": nombre.strip() or "—", "Correo para responder": correo.strip(),
                  "Fecha": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
                  "Página": "https://hidrocuencas.streamlit.app"}
-        with st.spinner("Enviando…"):
+        with st.spinner("Enviando… (el servicio de correo puede tardar hasta un minuto)"):
             ok, mensaje = enviar_comentario(f"GeoCuenca · {TIPOS_COMENTARIO[tipo]}: {titulo.strip()}", datos)
         if ok:
             st.session_state.com_enviado = True
             st.rerun()
         elif "activ" in mensaje.lower() or "confirm" in mensaje.lower():
-            st.warning("El correo de destino aún no está activado en el servicio de envío: el equipo debe "
-                       "confirmar el mensaje de activación que le llegó. Intente de nuevo más tarde.")
+            st.warning("El correo de destino aún no está activado en el servicio de envío (FormSubmit): el equipo "
+                       "debe abrir el mensaje «Activate Form» que le llegó y confirmar. Después de eso los "
+                       "comentarios se entregan.")
         else:
             st.error(f"No se pudo enviar el comentario: {mensaje or 'error desconocido'}. Intente de nuevo en un "
                      "momento.")
