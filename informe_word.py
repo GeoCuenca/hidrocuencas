@@ -344,7 +344,8 @@ def grafica_variabilidad(serie, var, norm, tend, fases):
     manejadores = [Patch(color=arriba, label="Por encima de la normal"), Patch(color=abajo, label="Por debajo")]
     manejadores += [Patch(color=c, label=f) for f, c in COLORES_ENSO.items()]
     h, l = ax.get_legend_handles_labels()
-    ax.legend(handles=manejadores + h, fontsize=6.8, frameon=False, ncol=4, loc="upper left")
+    ax.legend(handles=manejadores + h, fontsize=6.8, frameon=False, ncol=4, loc="upper center",
+              bbox_to_anchor=(0.5, -0.08))
     ax0.set_title(f"{cfg['nombre']}: anomalía anual respecto a la normal y fase ENSO de cada año")
     return _png_figura(plt, fig)
 
@@ -424,7 +425,7 @@ def grafica_simulacion(sim):
            edgecolor="white", lw=0.3)
     a1.invert_yaxis()
     a1.set_ylabel("Lluvia (mm)")
-    a1.legend(fontsize=7.5, frameon=False, ncol=2, loc="lower right")
+    a1.legend(fontsize=7.5, frameon=False, ncol=2, loc="lower right", bbox_to_anchor=(1, 1.02))
     a2.fill_between(sim["t_h"], sim["q"], color="#38B6CC", alpha=0.25)
     a2.plot(sim["t_h"], sim["q"], color="#1D6E8C", lw=2)
     a2.set_xlabel("Tiempo desde el inicio de la lluvia (h)")
