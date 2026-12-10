@@ -35,9 +35,23 @@ _RUTAS_FUENTE = {
 }
 
 
+def _rutas(negrita):
+    """Rutas posibles de DejaVu Sans: la del sistema y la que trae matplotlib (en requirements.txt), que sirve en
+    Streamlit Community Cloud aunque el servidor no tenga fuentes instaladas. Tiene tildes, ñ, ², ° y ≈."""
+    rutas = list(_RUTAS_FUENTE[negrita])
+    try:
+        import os
+        import matplotlib
+        rutas.insert(0, os.path.join(matplotlib.get_data_path(), "fonts", "ttf",
+                                     "DejaVuSans-Bold.ttf" if negrita else "DejaVuSans.ttf"))
+    except Exception:
+        pass
+    return rutas
+
+
 def _fuente(tam, negrita=False):
     tam = int(tam * ESCALA)
-    for ruta in _RUTAS_FUENTE[negrita]:
+    for ruta in _rutas(negrita):
         try:
             return ImageFont.truetype(ruta, tam)
         except OSError:
