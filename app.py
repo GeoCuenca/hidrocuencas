@@ -935,14 +935,16 @@ def bloque_referencia(cuenca, res):
                        "malla del DEM. 100 % = las dos cuencas son idénticas.")
         if comp["jaccard"] >= 0.85 and abs(comp["diferencia_pct"] or 0) <= 10:
             st.success("Las dos delimitaciones coinciden: la cuenca y su punto de cierre son consistentes.")
-        elif comp["jaccard"] >= 0.6:
+        elif comp["jaccard"] >= 0.6 and abs(comp["diferencia_pct"] or 0) <= 20:
             st.info("Las dos delimitaciones se parecen, con diferencias en los bordes, normales entre un DEM de 30 m "
                     "y uno de 90 m.")
         else:
             st.warning("Las dos delimitaciones NO coinciden. Lo más común es que Global Watersheds haya movido el "
                        "punto de cierre a otro cauce de su red (en su mapa de 90 m) o que el punto quede justo en una "
                        "confluencia. Revise el punto de cierre en el panel de arriba y compare los dos límites en la "
-                       "sección Mapa.")
+                       "sección Mapa."
+                       + (" En esta cuenca manda la verificación con QGIS del equipo, que sí coincide con la página."
+                          if cuenca.get("verificacion_qgis") or hay_morfometria_equipo(cuenca) else ""))
         if comp["fuera_de_ventana"]:
             st.caption("Parte de la cuenca de Global Watersheds queda fuera del área descargada del DEM; la "
                        "coincidencia espacial se midió solo dentro de ella.")
