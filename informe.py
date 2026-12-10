@@ -500,3 +500,82 @@ def mapa_elevacion(res, titulo, subtitulo, fuente):
     lz.leyenda([("texto", None, t, 0) for t in datos], "Datos", y + 16 * s)
     lz.pie(fuente)
     return _png(lz.img)
+
+
+# Mapa de ubicación: lo mismo que muestra la sección «Mapa» de la página (límite de la cuenca, cauce principal, punto
+# de cierre, zonas urbanas con sus manzanas y, si se pide, la cuenca de Global Watersheds), sin el mapa base.
+URBANO_RELLENO = (252, 236, 200)
+URBANO_BORDE = (214, 150, 40)
+MANZANA = (238, 230, 214)
+MANZANA_BORDE = (150, 136, 116)
+GW_LINEA = (140, 90, 210)
+
+
+def mapa_ubicacion(res, titulo, subtitulo, fuente, urb=None, anillos_gw=None):
+    """urb: {"zonas": [{"nombre", "anillos": [[lon, lat]…]}], "manzanas": [[[lon, lat]…]…]};
+    anillos_gw: [[(lon, lat)…]…] de la cuenca de Global Watersheds."""
+    o, s_, e, n = _caja(res)
+    if anillos_gw:
+        lons = [p[0] for a in anillos_gw for p in a]
+        lats = [p[1] for a in anillos_gw for p in a]
+        o, s_, e, n = min(o, min(lons)), min(s_, min(lats)), max(e, max(lons)), max(n, max(lats))
+    lz = _Lienzo(o, s_, e, n, titulo, subtitulo)
+    s = ESCALA
+    lz.cuadricula()
+    contorno = [lz.xy(lon, lat) for lat, lon in res["contorno"]]
+    lz.d.polygon(contorno, fill=CUENCA_RELLENO)
+    x0, y0, x1, y1 = lz.marco
+
+    def dentro(pts):
+        return any(x0 <= x <= x1 and y0 <= y <= y1 for x, y in pts)
+
+    zonas = (urb or {}).get("zonas") or []
+    for z in zonas:
+        for a in z["anillos"]:
+            pts = [lz.xy(lon, lat) for lon, lat in a]
+            if len(pts) >= 3 and dentro(pts):
+                lz.d.polygon(pts, fill=URBANO_RELLENO, outline=URBANO_BORDE)
+    for m in (urb or {}).get("manzanas") or []:
+        pts = [lz.xy(lon, lat) for lon, lat in m]
+        if len(pts) >= 3 and dentro(pts):
+            lz.d.polygon(pts, fill=MANZANA, outline=MANZANA_BORDE)
+    cauce = [lz.xy(lon, lat) for lat, lon in res["cauce"]]
+    if len(cauce) >= 2:
+        lz.d.line(cauce, fill=(255, 255, 255), width=int(6 * s), joint="curve")
+        lz.d.line(cauce, fill=CAUCE, width=int(3 * s), joint="curve")
+    lz.d.line(contorno + [contorno[0]], fill=CUENCA_BORDE, width=int(2.5 * s), joint="curve")
+    for a in anillos_gw or []:
+        pts = [lz.xy(lon, lat) for lon, lat in a]
+        if len(pts) >= 2:
+            _discontinua(lz.d, pts, GW_LINEA, int(2.2 * s), raya=8, hueco=4)
+    f = _fuente(12, True)
+    for z in zonas:
+        anillo = max(z["anillos"], key=len)
+        lon_c = sum(p[0] for p in anillo) / len(anillo)
+        lat_c = sum(p[1] for p in anillo) / len(anillo)
+        x, y = lz.xy(lon_c, lat_c)
+        if x0 < x < x1 and y0 < y < y1:
+            caja = lz.d.textbbox((0, 0), z["nombre"], font=f)
+            lz.d.text((x - (caja[0] + caja[2]) / 2, y - 20 * s), z["nombre"], font=f, fill=(90, 60, 10),
+                      stroke_width=int(1.5 * s), stroke_fill=(255, 255, 255))
+    cx, cy = lz.xy(res["cierre_ajustado"][1], res["cierre_ajustado"][0])
+    r = 8 * s
+    lz.d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=CIERRE, outline=(255, 255, 255), width=3 * s)
+    lz.borde()
+    lz.norte_y_escala()
+    elementos = [("area", (CUENCA_RELLENO, CUENCA_BORDE), "Cuenca (Copernicus DEM)", 2),
+                 ("linea", CAUCE, "Cauce principal", 3), ("punto", CIERRE, "Punto de cierre", 0)]
+    if zonas:
+        elementos += [("area", (URBANO_RELLENO, URBANO_BORDE), "Zona urbana (DANE)", 2),
+                      ("area", (MANZANA, MANZANA_BORDE), "Manzanas", 2)]
+    if anillos_gw:
+        elementos.append(("discontinua", GW_LINEA, "Cuenca de Global Watersheds", 2.2))
+    y = lz.leyenda(elementos)
+    lat, lon = res["cierre_ajustado"]
+    datos = [_es(f"Área: {res['area_km2']:,.2f} km²"), _es(f"Perímetro: {res['perimetro_km']:,.2f} km"),
+             "Cierre: " + _es(f"{lat:.5f}") + "; " + _es(f"{lon:.5f}")]
+    if zonas:
+        datos.append("Zonas urbanas: " + ", ".join(sorted({z["nombre"] for z in zonas}))[:60])
+    lz.leyenda([("texto", None, t, 0) for t in datos], "Datos", y + 16 * s)
+    lz.pie(fuente)
+    return _png(lz.img)
