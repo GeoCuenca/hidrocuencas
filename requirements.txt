@@ -5,3 +5,4 @@ pydeck
 requests
 openpyxl>=3.1
 matplotlib
+python-docx
