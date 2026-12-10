@@ -16,7 +16,9 @@ Pasos (los mismos que se hacen en QGIS/ArcGIS):
 
   8. Red de drenaje y orden de Strahler (función red_strahler).
 
-Si la cuenca toca el borde de la ventana descargada, se agranda la ventana y se repite.
+Si la cuenca toca el borde de la ventana descargada, se agranda la ventana y se repite. Para las cuencas
+buscadas, el tamaño de la ventana se toma de la cuenca del mismo punto en Global Watersheds (MERIT-Hydro), y el
+resultado se compara con esa cuenca de referencia (función comparar_con_referencia).
 """
 
 import heapq
@@ -35,6 +37,13 @@ LICENCIA_DEM = ("Licencia libre y gratuita del Copernicus DEM. "
                 "provisto bajo COPERNICUS por la Unión Europea y la ESA")
 
 METROS_POR_GRADO = 111_320.0
+RES_NATIVA = 1 / 3600  # 1 segundo de arco: resolución del Copernicus DEM GLO-30
+MAX_CELDAS = 4_000_000  # tope de celdas por ventana (memoria del servidor); por encima se remuestrea el DEM
+FACTOR_MAX = 6  # remuestreo máximo (≈180 m); más grueso ya no tiene sentido para la morfometría
+
+URL_GW = "https://mghydro.com/app/watershed_api"
+FUENTE_GW = ("Global Watersheds (Heberger, M., 2022, https://mghydro.com/watersheds), modo de alta precisión "
+             "sobre MERIT-Hydro (Yamazaki et al., 2019; ≈90 m)")
 
 # Vecinos D8: (fila, columna)
 VECINOS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
@@ -61,21 +70,100 @@ def tiles_para(oeste, sur, este, norte):
 def descargar_dem(lat, lon, radio_grados):
     """Lee del servidor solo la ventana alrededor del punto (no el tile completo).
     Devuelve (dem, lat_norte, lon_oeste, res_lat, res_lon, urls)."""
+    return descargar_ventana(lon - radio_grados, lat - radio_grados, lon + radio_grados, lat + radio_grados)
+
+
+def descargar_ventana(oeste, sur, este, norte, factor=1):
+    """Lee la ventana (oeste, sur, este, norte) del Copernicus DEM. Con factor > 1 la lee a una resolución factor
+    veces más gruesa, promediando las celdas de 30 m (para cuencas grandes que no caben en memoria a 30 m).
+    Los tiles que no existen (mar) se omiten. Devuelve (dem, lat_norte, lon_oeste, res_lat, res_lon, urls)."""
     import rasterio
+    from rasterio.enums import Resampling
     from rasterio.merge import merge
 
-    oeste, este = lon - radio_grados, lon + radio_grados
-    sur, norte = lat - radio_grados, lat + radio_grados
-    urls = tiles_para(oeste, sur, este, norte)
+    urls, fuentes = [], []
     with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="3"):
-        fuentes = [rasterio.open("/vsicurl/" + u) for u in urls]
         try:
-            arr, transf = merge(fuentes, bounds=(oeste, sur, este, norte), nodata=-9999)
+            for u in tiles_para(oeste, sur, este, norte):
+                try:
+                    fuentes.append(rasterio.open("/vsicurl/" + u))
+                    urls.append(u)
+                except rasterio.errors.RasterioIOError:
+                    continue  # tile inexistente: océano
+            if not fuentes:
+                raise ValueError("No hay datos del Copernicus DEM en esa zona (¿punto en el mar?).")
+            opciones = {} if factor == 1 else {"res": (RES_NATIVA * factor, RES_NATIVA * factor),
+                                                 "resampling": Resampling.average}
+            arr, transf = merge(fuentes, bounds=(oeste, sur, este, norte), nodata=-9999, **opciones)
         finally:
             for f in fuentes:
                 f.close()
     dem = arr[0].astype("float64")
     return dem, transf.f, transf.c, abs(transf.e), transf.a, urls
+
+
+# ---------------------------------------------------------------
+# Cuenca de referencia: Global Watersheds (MERIT-Hydro)
+# ---------------------------------------------------------------
+def cuenca_referencia(lat, lon, timeout=120):
+    """Cuenca del mismo punto según Global Watersheds en modo de alta precisión (MERIT-Hydro, ≈90 m). Se usa para
+    dimensionar la ventana del DEM y para comparar. Devuelve {area_km2, anillos [(lon, lat)…], caja, url}."""
+    import requests
+    params = {"lat": f"{lat:.6f}", "lng": f"{lon:.6f}", "precision": "high"}
+    r = requests.get(URL_GW, params=params, timeout=timeout,
+                     headers={"User-Agent": "GeoCuenca/1.1 (proyecto académico, Universidad de Pamplona)"})
+    r.raise_for_status()
+    f = r.json()["features"][0]
+    g = f["geometry"]
+    poligonos = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+    anillos = [np.asarray(a, dtype=float)[:, :2] for p in poligonos for a in p if len(a) >= 4]
+    if not anillos:
+        raise ValueError("Global Watersheds no devolvió un polígono")
+    todos = np.vstack(anillos)
+    return {"area_km2": float(f["properties"]["area_km2"]), "anillos": [a.tolist() for a in anillos],
+            "caja": (float(todos[:, 0].min()), float(todos[:, 1].min()), float(todos[:, 0].max()),
+                     float(todos[:, 1].max())),
+            "url": r.url}
+
+
+def rasterizar(anillos, lat_norte, lon_oeste, res_lat, res_lon, filas, cols):
+    """Máscara de las celdas cuyo centro cae dentro de los anillos (regla par-impar: respeta los huecos)."""
+    mascara = np.zeros((filas, cols), dtype=bool)
+    x1 = np.concatenate([np.asarray(a)[:-1, 0] for a in anillos])
+    y1 = np.concatenate([np.asarray(a)[:-1, 1] for a in anillos])
+    x2 = np.concatenate([np.asarray(a)[1:, 0] for a in anillos])
+    y2 = np.concatenate([np.asarray(a)[1:, 1] for a in anillos])
+    xc = lon_oeste + (np.arange(cols) + 0.5) * res_lon
+    for r in range(filas):
+        y = lat_norte - (r + 0.5) * res_lat
+        cruza = (y1 > y) != (y2 > y)
+        if not cruza.any():
+            continue
+        xs = np.sort(x1[cruza] + (y - y1[cruza]) * (x2[cruza] - x1[cruza]) / (y2[cruza] - y1[cruza]))
+        dentro = (np.searchsorted(xs, xc) % 2) == 1
+        mascara[r] = dentro
+    return mascara
+
+
+def comparar_con_referencia(res, ref):
+    """Compara la cuenca calculada con la de referencia sobre la misma malla: áreas y coincidencia espacial
+    (intersección / unión, índice de Jaccard)."""
+    red = res["_red"]
+    cols = red["cols"]
+    filas = int(res["_filas"])
+    propia = np.zeros(filas * cols, dtype=bool)
+    propia[red["celdas"]] = True
+    propia = propia.reshape(filas, cols)
+    otra = rasterizar(ref["anillos"], red["lat_norte"], red["lon_oeste"], red["res_lat"], red["res_lon"], filas, cols)
+    lats = red["lat_norte"] - (np.arange(filas) + 0.5) * red["res_lat"]
+    a_fila = (red["res_lon"] * METROS_POR_GRADO * np.cos(np.radians(lats))) * red["res_lat"] * METROS_POR_GRADO / 1e6
+    inter = float(((propia & otra) * a_fila[:, None]).sum())
+    union = float(((propia | otra) * a_fila[:, None]).sum())
+    a_ref_malla = float((otra * a_fila[:, None]).sum())
+    return {"area_ref_km2": ref["area_km2"], "area_ref_malla_km2": a_ref_malla, "area_km2": res["area_km2"],
+            "diferencia_pct": (res["area_km2"] - ref["area_km2"]) / ref["area_km2"] * 100 if ref["area_km2"] else None,
+            "jaccard": inter / union if union else 0.0,
+            "fuera_de_ventana": a_ref_malla < 0.97 * ref["area_km2"]}
 
 
 # ---------------------------------------------------------------
@@ -334,6 +422,7 @@ def delimitar_desde_dem(dem, lat_norte, lon_oeste, res_lat, res_lon, lat_cierre,
         "umbral_cauces_km2": umbral_cauces_km2,
         "area_objetivo_km2": area_objetivo_km2,
         "resolucion_m": dy,
+        "_filas": filas,
         # Datos compactos de las celdas de la cuenca para calcular la red de drenaje con cualquier umbral
         "_red": {
             "celdas": orden[en_cuenca[orden]].astype(np.int64),  # de aguas arriba hacia aguas abajo
@@ -428,14 +517,55 @@ def red_strahler(red, umbral_km2=0.1, simplificar=2):
             "longitud_total_km": float(sum(f["longitud_km"] for f in por_orden))}
 
 
-def delimitar(lat, lon, radio_inicial=0.08, radio_max=0.64, **kw):
-    """Descarga el DEM y delimita. Agranda la ventana si la cuenca toca el borde."""
-    radio = radio_inicial
+def _celdas(caja, factor=1):
+    o, s, e, n = caja
+    return (e - o) * (n - s) / (RES_NATIVA * factor) ** 2
+
+
+def delimitar(lat, lon, radio_inicial=0.08, radio_max=0.64, referencia=False, max_celdas=None, **kw):
+    """Descarga el DEM y delimita. Agranda la ventana si la cuenca toca el borde.
+
+    Con referencia=True, la ventana se dimensiona con la cuenca de Global Watersheds del mismo punto (más un
+    margen), así no hay que adivinar el tamaño. Si la ventana tiene más de max_celdas celdas de 30 m, el DEM se lee
+    a una resolución más gruesa (promedio), y así la cuenca sale completa en vez de cortada. Sin max_celdas
+    (Arboledas y Onzaga) siempre se usa el DEM de 30 m, como en la verificación con QGIS."""
+    ref = aviso_ref = None
+    if referencia:
+        try:
+            ref = cuenca_referencia(lat, lon)
+        except Exception as e:
+            aviso_ref = f"Global Watersheds no respondió ({str(e)[:120]}); la ventana se agrandó por pasos."
+    r0 = radio_inicial
+    if ref:
+        o, s, e, n = ref["caja"]
+        m = 0.1 * max(e - o, n - s) + 0.02
+        caja = (min(o - m, lon - r0), min(s - m, lat - r0), max(e + m, lon + r0), max(n + m, lat + r0))
+    else:
+        caja = (lon - r0, lat - r0, lon + r0, lat + r0)
+
+    def recortar(c):
+        return (max(c[0], lon - radio_max), max(c[1], lat - radio_max), min(c[2], lon + radio_max),
+                min(c[3], lat + radio_max))
+
+    caja = recortar(caja)
     while True:
-        dem, lat_n, lon_o, res_lat, res_lon, urls = descargar_dem(lat, lon, radio)
+        factor = max(1, math.ceil(math.sqrt(_celdas(caja) / max_celdas))) if max_celdas else 1
+        if factor > FACTOR_MAX:
+            raise ValueError(
+                f"La cuenca es demasiado grande para delimitarla aquí"
+                + (f" (≈{ref['area_km2']:,.0f} km² según Global Watersheds)" if ref else "")
+                + ". Ubique el punto de cierre más aguas arriba, en un afluente.")
+        dem, lat_n, lon_o, res_lat, res_lon, urls = descargar_ventana(*caja, factor=factor)
         res = delimitar_desde_dem(dem, lat_n, lon_o, res_lat, res_lon, lat, lon, **kw)
-        res["urls_dem"] = urls
-        res["radio_grados"] = radio
-        if not res["toca_borde"] or radio >= radio_max:
+        del dem
+        res.update(urls_dem=urls, factor_remuestreo=factor, ventana=caja,
+                   radio_grados=max(lon - caja[0], caja[2] - lon, lat - caja[1], caja[3] - lat),
+                   referencia_ventana=ref is not None, aviso_referencia=aviso_ref)
+        if not res["toca_borde"]:
             return res
-        radio *= 2
+        o, s, e, n = caja
+        w, h = e - o, n - s
+        nueva = recortar((o - w / 2, s - h / 2, e + w / 2, n + h / 2))
+        if nueva == caja:
+            return res
+        caja = nueva
