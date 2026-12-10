@@ -2381,18 +2381,43 @@ def pantalla_seccion(cuenca, clave):
 # 6b. COMENTARIOS (botón fijo arriba a la derecha)
 # ---------------------------------------------------------------
 URL_ISSUES = "https://github.com/GeoCuenca/hidrocuencas/issues/new"
+# Los comentarios llegan a este correo por FormSubmit (https://formsubmit.co), un servicio gratuito que reenvía
+# formularios al correo sin servidor de correo propio. El primer envío manda al correo un mensaje de activación.
+# Para no dejar el correo escrito en el código se puede poner en los secretos de Streamlit: comentarios_correo.
+CORREO_COMENTARIOS = "robinsonmaceablanco08@gmail.com"
 TIPOS_COMENTARIO = {"💡 Sugerencia de mejora": "Mejora", "🐞 Error en la página": "Error",
                     "📊 Dato incorrecto": "Dato", "💬 Otro": "Comentario"}
 
 
+def correo_comentarios():
+    try:
+        return st.secrets.get("comentarios_correo", CORREO_COMENTARIOS)
+    except Exception:
+        return CORREO_COMENTARIOS
+
+
+def enviar_comentario(asunto, datos):
+    """Envía el comentario al correo con la API AJAX de FormSubmit. Devuelve (enviado, mensaje)."""
+    import requests
+    cuerpo = {"_subject": asunto, "_template": "table", "_captcha": "false", **datos}
+    if datos.get("Correo para responder"):
+        cuerpo["_replyto"] = datos["Correo para responder"]
+    try:
+        r = requests.post(f"https://formsubmit.co/ajax/{correo_comentarios()}", json=cuerpo, timeout=30,
+                          headers={"Accept": "application/json", "Origin": "https://hidrocuencas.streamlit.app",
+                                   "Referer": "https://hidrocuencas.streamlit.app/"})
+        js = r.json()
+    except Exception as e:
+        return False, f"no se pudo conectar con el servicio de correo ({str(e)[:120]})"
+    ok = str(js.get("success", "")).lower() == "true"
+    return ok, str(js.get("message", ""))
+
+
 @st.dialog("Deje un comentario sobre GeoCuenca", width="large")
 def dialogo_comentarios(cuenca=None, seccion=None):
-    """Formulario de comentarios. Se envía como un «issue» del repositorio en GitHub: queda público, con fecha, y
-    el equipo puede responderlo y marcarlo como resuelto."""
-    from urllib.parse import urlencode
-    st.caption("Su comentario se publica en el repositorio del proyecto en GitHub (GeoCuenca/hidrocuencas), donde "
-               "el equipo lo lee y responde. Para enviarlo necesita una cuenta gratuita de GitHub. No escriba datos "
-               "personales: el comentario es público.")
+    """Formulario de comentarios: llega al correo del equipo (no hace falta cuenta en ningún servicio)."""
+    st.caption("Su comentario le llega por correo al equipo de GeoCuenca. Si quiere respuesta, deje su correo "
+               "(opcional).")
     tipo = st.radio("Tipo de comentario", list(TIPOS_COMENTARIO), horizontal=True, key="com_tipo")
     lugares = ["Página de inicio y buscador"] + [f"{v[0]} {v[1]}" for v in SECCIONES.values()] + ["Otra parte"]
     actual = 0
@@ -2404,23 +2429,42 @@ def dialogo_comentarios(cuenca=None, seccion=None):
     texto = st.text_area("Comentario", height=160, max_chars=3000, key="com_texto",
                          placeholder="Cuéntenos qué mejorar o qué falló, y si es un error, qué hizo antes de que "
                                      "apareciera.")
-    nombre = st.text_input("Nombre o curso (opcional)", max_chars=80, key="com_nombre")
-    if not (titulo.strip() and texto.strip()):
-        st.button("Abrir en GitHub para enviar", disabled=True, use_container_width=True, key="com_off",
-                  help="Escriba el resumen y el comentario.")
+    c1, c2 = st.columns(2)
+    nombre = c1.text_input("Nombre o curso (opcional)", max_chars=80, key="com_nombre")
+    correo = c2.text_input("Su correo, para responderle (opcional)", max_chars=120, key="com_correo")
+    if st.session_state.get("com_enviado"):
+        st.success("✅ ¡Gracias! Su comentario fue enviado al equipo de GeoCuenca.")
+        if st.button("Escribir otro comentario", use_container_width=True, key="com_otro"):
+            for k in ("com_enviado", "com_titulo", "com_texto"):
+                st.session_state.pop(k, None)
+            st.rerun()
         return
-    import datetime
-    cuerpo = "\n".join([
-        f"**Tipo:** {tipo}", f"**Parte de la página:** {donde}",
-        f"**Cuenca:** {cuenca['nombre']} ({cuenca['municipio']}, {cuenca['departamento']})" if cuenca else
-        "**Cuenca:** ninguna (página de inicio)",
-        f"**Enviado por:** {nombre.strip()}" if nombre.strip() else "",
-        f"**Fecha:** {datetime.date.today().isoformat()}", "", texto.strip(), "",
-        "---", "_Enviado desde el botón de comentarios de GeoCuenca (https://hidrocuencas.streamlit.app)._"])
-    url = URL_ISSUES + "?" + urlencode({"title": f"[{TIPOS_COMENTARIO[tipo]}] {titulo.strip()}", "body": cuerpo})
-    st.link_button("Abrir en GitHub para enviar", url, type="primary", use_container_width=True)
-    st.caption("Se abre GitHub en otra pestaña con su comentario ya escrito: revíselo y presione «Create» "
-               "(o «Submit new issue»).")
+    listo = bool(titulo.strip() and texto.strip())
+    if correo.strip() and "@" not in correo:
+        st.caption("⚠️ El correo no parece válido; revíselo o déjelo vacío.")
+        listo = False
+    if st.button("📨 Enviar comentario", type="primary", use_container_width=True, disabled=not listo,
+                 key="com_enviar", help=None if listo else "Escriba el resumen y el comentario."):
+        import datetime
+        datos = {"Tipo": tipo, "Resumen": titulo.strip(), "Comentario": texto.strip(), "Parte de la página": donde,
+                 "Cuenca": f"{cuenca['nombre']} ({cuenca['municipio']}, {cuenca['departamento']})" if cuenca
+                 else "ninguna (página de inicio)",
+                 "Nombre": nombre.strip() or "—", "Correo para responder": correo.strip(),
+                 "Fecha": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                 "Página": "https://hidrocuencas.streamlit.app"}
+        with st.spinner("Enviando…"):
+            ok, mensaje = enviar_comentario(f"GeoCuenca · {TIPOS_COMENTARIO[tipo]}: {titulo.strip()}", datos)
+        if ok:
+            st.session_state.com_enviado = True
+            st.rerun()
+        elif "activ" in mensaje.lower() or "confirm" in mensaje.lower():
+            st.warning("El correo de destino aún no está activado en el servicio de envío: el equipo debe "
+                       "confirmar el mensaje de activación que le llegó. Intente de nuevo más tarde.")
+        else:
+            st.error(f"No se pudo enviar el comentario: {mensaje or 'error desconocido'}. Intente de nuevo en un "
+                     "momento.")
+    st.caption("También puede publicarlo en el repositorio del proyecto en GitHub (necesita cuenta): "
+               f"[abrir un issue]({URL_ISSUES}).")
 
 
 # ---------------------------------------------------------------
