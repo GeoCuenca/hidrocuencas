@@ -395,7 +395,7 @@ def pantalla_inicio():
     izq, _ = st.columns([3, 2])
     with izq:
         # Lupa pegada al buscador: busca el texto como cuenca nueva (DANE y OpenStreetMap)
-        c_txt, c_lupa = st.columns([11, 1.4], gap="small", vertical_alignment="center")
+        c_txt, c_lupa = st.container(key="buscador").columns([11, 1.4], gap="small", vertical_alignment="center")
         texto = c_txt.text_input("Buscar cuenca", placeholder="Buscar por nombre, municipio, departamento o río",
                                  label_visibility="collapsed").strip()
         if c_lupa.button("🔎", key="btn_lupa", type="primary", use_container_width=True,
