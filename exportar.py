@@ -186,7 +186,8 @@ def libro_morfometria(cuenca, params, indices, res=None, red=None, mapas=None, c
     info = [("Punto de cierre (lat, lon)", f'{res["cierre_ajustado"][0]:.5f}, {res["cierre_ajustado"][1]:.5f}' if res else "—"),
             ("Modelo de elevación", f'Copernicus DEM GLO-30 (≈{res["resolucion_m"]:.0f} m)' if res else "—"),
             ("Umbral de la red de drenaje", f'{red["umbral_km2"]:g} km²' if red else "—"),
-            ("Hojas de este libro", ", ".join(hojas))]
+            ("Hojas de este libro", ", ".join(hojas)),
+            ("Elaborado con", _marca().CONSTANCIA_IA_CORTA)]
     _tabla(ws, fila, ["Información", "Detalle"], info, None)
     for r in range(fila, fila + len(info) + 1):  # el detalle ocupa las columnas B a D para no ensanchar «Valor»
         ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=4)
@@ -284,6 +285,15 @@ def libro_morfometria(cuenca, params, indices, res=None, red=None, mapas=None, c
         g2.series[0].graphicalProperties.solidFill = "38A3B8"
         g2.legend = None
         ws.add_chart(g2, "H23")
+        # El mismo mapa de la sección «Red de drenaje» de la página (mismo umbral, colores y números de orden)
+        fila_m = max(f1 + 4, 44)
+        mapa_red = next((png for titulo_m, png in (mapas or []) if "red de drenaje" in titulo_m.lower()), None)
+        if mapa_red:
+            ws.cell(row=fila_m, column=1, value="Mapa de la red de drenaje (el mismo de la página)").font = Font(
+                bold=True, size=12, color=AZUL)
+            alto = _imagen(ws, mapa_red, f"A{fila_m + 1}", 1000)
+            fila_m += 2 + int(alto / 20) + 2
+        _tabla_metodos(ws, fila_m, "Métodos de la red de drenaje", _metodos().METODOS_RED)
 
     # 6. Verificación con QGIS
     ver = cuenca.get("verificacion_qgis")
@@ -324,23 +334,92 @@ def libro_morfometria(cuenca, params, indices, res=None, red=None, mapas=None, c
     if variab:
         hojas_variabilidad(wb, cuenca, **variab)
 
-    ws = wb.create_sheet("Métodos y fuentes")
-    fila = _titulo(ws, "Métodos y fuentes", "De dónde sale cada dato de este libro.")
-    lista = list(fuentes) or ["Copernicus DEM GLO-30, ESA (2021), https://doi.org/10.5270/ESA-c5d3d65"]
-    _tabla(ws, fila, ["Fuente o referencia"], [[r] for r in lista], [140])
+    hoja_metodos(wb, fuentes, clima_y_lluvia=completo)
     return _guardar(wb)
 
 
+def _marca():
+    import marca
+    return marca
+
+
+def _metodos():
+    import metodos
+    return metodos
+
+
+def _tabla_metodos(ws, fila, titulo, lista, grupos=None):
+    """Tabla de métodos (paso, método, cómo se aplica, referencia, código). grupos: [(subtítulo, lista)]."""
+    ws.cell(row=fila, column=1, value=titulo).font = Font(bold=True, size=12, color=AZUL)
+    filas = []
+    for subtitulo, metodos_g in (grupos or [(None, lista)]):
+        if subtitulo:
+            filas.append(subtitulo)
+        filas += [tuple(m) for m in metodos_g]
+    fin = _tabla(ws, fila + 1, ["Paso o dato", "Método", "Cómo se aplica en GeoCuenca", "Referencia",
+                                "Código (verificable)"], filas, [26, 30, 70, 60, 30])
+    ws.freeze_panes = None
+    return fin
+
+
+def hoja_metodos(wb, fuentes=(), clima_y_lluvia=True):
+    """Hoja «Métodos y fuentes»: métodos (red de drenaje primero), fuentes de datos, referencias y la constancia del
+    uso de inteligencia artificial."""
+    m, marca = _metodos(), _marca()
+    ws = wb.create_sheet("Métodos y fuentes")
+    fila = _titulo(ws, "Métodos y fuentes", "Cómo se calcula cada resultado y de dónde sale cada dato de este libro.")
+    grupos = [("Red de drenaje (método principal)", m.METODOS_RED),
+              ("Delimitación, morfometría e hipsometría", m.METODOS_CUENCA)]
+    if clima_y_lluvia:
+        grupos.append(("Clima, variabilidad y lluvia", m.METODOS_CLIMA))
+    fila = _tabla_metodos(ws, fila, "Métodos", None, grupos) + 1
+    ws.cell(row=fila, column=1, value="Datos que usa GeoCuenca").font = Font(bold=True, size=12, color=AZUL)
+    fila = _tabla(ws, fila + 1, ["Fuente", "Qué aporta", "Condición de uso"], m.FUENTES_DATOS, None) + 1
+    ws.cell(row=fila, column=1, value="Fuentes y referencias de este libro").font = Font(bold=True, size=12,
+                                                                                         color=AZUL)
+    lista = list(fuentes) or ["Copernicus DEM GLO-30, ESA (2021), https://doi.org/10.5270/ESA-c5d3d65"]
+    lista += [r for r in m.referencias() if r not in lista]
+    ini = fila + 1
+    fila = _tabla(ws, ini, ["Fuente o referencia"], [[r] for r in lista], None) + 1
+    for k, r in enumerate([None] + lista):  # cada referencia ocupa las 5 columnas (≈216 caracteres por línea)
+        ws.merge_cells(start_row=ini + k, start_column=1, end_row=ini + k, end_column=5)
+        if r:
+            ws.row_dimensions[ini + k].height = 15 * max(1, math.ceil(len(r) / 200))
+    ws.cell(row=fila, column=1, value="Constancia de uso de inteligencia artificial").font = Font(
+        bold=True, size=12, color=AZUL)
+    ws.merge_cells(start_row=fila + 1, start_column=1, end_row=fila + 1, end_column=5)
+    c = ws.cell(row=fila + 1, column=1, value=marca.CONSTANCIA_IA)
+    c.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[fila + 1].height = 62
+    ws.freeze_panes = None
+    return ws
+
+
 def _guardar(wb):
+    """Formato común de todos los libros: sin cuadrícula, horizontal, encabezado y pie con la marca de GeoCuenca y la
+    constancia del uso de IA, propiedades del archivo y, en pantalla, la marca de agua como fondo de cada hoja."""
+    marca = _marca()
     for hoja in wb.worksheets:
         hoja.sheet_view.showGridLines = False
         hoja.page_setup.orientation = "landscape"
         hoja.sheet_properties.pageSetUpPr.fitToPage = True
         hoja.page_setup.fitToWidth = 1
         hoja.page_setup.fitToHeight = 0
+        hoja.oddHeader.left.text = marca.MARCA
+        hoja.oddHeader.left.size = 8
+        hoja.oddHeader.right.text = "&D"
+        hoja.oddHeader.right.size = 8
+        hoja.oddFooter.left.text = marca.CONSTANCIA_IA_CORTA
+        hoja.oddFooter.left.size = 8
+        hoja.oddFooter.right.text = "Página &P de &N"
+        hoja.oddFooter.right.size = 8
+    wb.properties.creator = "GeoCuenca — Hidrología, Universidad de Pamplona"
+    wb.properties.title = wb.worksheets[0]["A1"].value or "GeoCuenca"
+    wb.properties.description = marca.CONSTANCIA_IA
+    wb.properties.keywords = "GeoCuenca; hidrología; cuenca; Universidad de Pamplona; Claude (Anthropic)"
     salida = io.BytesIO()
     wb.save(salida)
-    return salida.getvalue()
+    return marca.xlsx_con_fondo(salida.getvalue())
 
 
 def hoja_clima(wb, clima):
@@ -486,7 +565,10 @@ def libro_lluvia(cuenca, origen, maximos, gumbel, p24, eq, tabla_idf, sim=None, 
 
     ws = wb.create_sheet("Métodos y fuentes")
     fila = _titulo(ws, "Métodos y referencias")
-    _tabla(ws, fila, ["Referencia"], [[r] for r in referencias], [140])
+    fila = _tabla(ws, fila, ["Referencia"], [[r] for r in referencias], [140])
+    c = ws.cell(row=fila + 1, column=1, value=_marca().CONSTANCIA_IA)
+    c.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[fila + 1].height = 48
     return _guardar(wb)
 
 
@@ -500,7 +582,10 @@ def libro_variabilidad(cuenca, punto, anual_df, mensual_df, normales, tendencias
                        hoja_resumen="Resumen")
     ws = wb.create_sheet("Métodos y fuentes")
     fila = _titulo(ws, "Métodos y referencias")
-    _tabla(ws, fila, ["Referencia"], [[r] for r in referencias], [140])
+    fila = _tabla(ws, fila, ["Referencia"], [[r] for r in referencias], [140])
+    c = ws.cell(row=fila + 1, column=1, value=_marca().CONSTANCIA_IA)
+    c.alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[fila + 1].height = 48
     return _guardar(wb)
 
 
