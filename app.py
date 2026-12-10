@@ -1101,24 +1101,25 @@ MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
-def _mapas_cache(_res, _red, clave, nombre, lugar, version=1):
+def _mapas_cache(_res, _red, clave, nombre, lugar, version=2):
     """PNG de los mapas de elevaciones y de la red de drenaje. «clave» identifica la cuenca y el umbral (_res y _red
     no se usan como clave porque son grandes)."""
     import delineacion
     import informe
     lat, lon = _res["cierre_ajustado"]
-    sub = f"{lugar}. Punto de cierre: {lat:.5f}, {lon:.5f}. Área: {_res['area_km2']:,.2f} km²."
-    sub = sub.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+    area_txt = informe._es(f"{_res['area_km2']:,.2f}")
+    sub = (f"{lugar}. Punto de cierre: {informe._es(f'{lat:.5f}')}; {informe._es(f'{lon:.5f}')}. "
+           f"Área: {area_txt} km².")
     dem = (f"Fuente: Copernicus DEM GLO-30 (≈{_res['resolucion_m']:.0f} m), {delineacion.LICENCIA_DEM.split('. ', 1)[-1]}. "
            "Delimitación automática D8 con GeoCuenca. Coordenadas geográficas WGS84.")
     mapas = []
-    elev = informe.mapa_elevacion(_res, f"Mapa de elevaciones — {nombre}", sub,
+    elev = informe.mapa_elevacion(_res, f"Mapa de elevaciones: {nombre}", sub,
                                   dem + " Sombreado del relieve con luz del noroeste.")
     if elev:
         mapas.append(("Mapa de elevaciones", elev))
     if _red:
         mapas.append(("Red de drenaje y orden de Strahler",
-                      informe.mapa_red(_res, _red, f"Red de drenaje — {nombre}", sub,
+                      informe.mapa_red(_res, _red, f"Red de drenaje: {nombre}", sub,
                                        dem + f" Red: celdas con área drenada ≥ {_red['umbral_km2']:g} km²; "
                                              "orden de Strahler (1957).")))
     return mapas
