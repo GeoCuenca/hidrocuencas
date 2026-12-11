@@ -2172,7 +2172,7 @@ def cn_auto_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, en_colom
 
 @st.cache_data(show_spinner=False, max_entries=12)
 def escena_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max, umbral_km2, largo_pieza_km, en_colombia=True,
-                 version=4):
+                 version=5):
     """Red de drenaje en piezas, datos del relieve y zona urbana para la escena 3D (vuelve a leer la misma ventana
     del DEM). «version» se cambia cuando cambian los datos de la escena."""
     res = delimitar_cache(lat, lon, radio_snap_m, area_objetivo_km2, radio_max)
@@ -2586,8 +2586,11 @@ def seccion_lluvia(cuenca):
                             f"v = L/Tc = {v:.2f} km/h (L = {red_sim['largo_max_km']:.1f} km), y aparece en proporción "
                             "a la lluvia efectiva. El ancho y el color de cada río salen del caudal calculado en ese "
                             "tramo con el método del NRCS (área drenada y Tc propios); en el punto de cierre coincide "
-                            "con el hidrograma de arriba. Las nubes, los rayos y la exageración del relieve son solo "
-                            "visuales. Simulación hidrológica simplificada: no resuelve la hidráulica del cauce.")
+                            "con el hidrograma de arriba. El cielo, las nubes y sus sombras, los rayos, las salpicaduras, "
+                            "el corte lateral del terreno y la exageración del relieve son solo visuales. Imagen "
+                            "satelital sobre el relieve: Sentinel-2 cloudless 2020 (s2maps.eu, EOX IT Services GmbH; "
+                            "contiene datos Copernicus Sentinel modificados; licencia CC BY-NC-SA 4.0). Simulación "
+                            "hidrológica simplificada: no resuelve la hidráulica del cauce.")
                     urb = escena.get("urb") or {}
                     if urb.get("fuentes") and not urb.get("vacia"):
                         nota += (" Zona urbana: " + "; ".join(urb["fuentes"]) + "."
