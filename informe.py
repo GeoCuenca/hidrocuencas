@@ -11,8 +11,9 @@ import math
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-ESCALA = 2  # se dibuja al doble de tamaño y se reduce: bordes suaves
-ANCHO, ALTO = 1400, 1000  # tamaño final (px)
+ESCALA = 3  # se dibuja al triple de tamaño y se reduce: bordes suaves
+SALIDA = 2  # el PNG final mide el doble de ANCHO × ALTO (2800 × 2000 px): nítido al imprimir y al ampliar en Word
+ANCHO, ALTO = 1400, 1000  # tamaño de diseño (px); las medidas del dibujo están en estas unidades
 FONDO = (255, 255, 255)
 TINTA = (24, 38, 44)
 GRIS = (110, 125, 130)
@@ -63,7 +64,7 @@ def _fuente(tam, negrita=False):
 
 
 def _png(img):
-    img = img.resize((img.width // ESCALA, img.height // ESCALA), Image.LANCZOS)
+    img = img.resize((ANCHO * SALIDA, ALTO * SALIDA), Image.LANCZOS)
     try:  # marca de agua de GeoCuenca (marca.py), clara sobre fondo oscuro y gris sobre fondo blanco
         import marca
         oscuro = sum(img.getpixel((5, 5))[:3]) < 300
