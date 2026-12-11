@@ -47,27 +47,47 @@ def _fuente(tam, negrita=True):
         return ImageFont.load_default()
 
 
-def sobre_imagen(img, color=(128, 140, 145), opacidad=0.10, tam=None, texto=MARCA_CORTA):
-    """Devuelve la imagen con el texto de la marca repetido en diagonal (semitransparente, no tapa los datos)."""
+# Cachés en memoria que sobreviven al importlib.reload que hace app.py en cada ejecución
+_MASCARAS = globals().get("_MASCARAS", {})
+_FONDO_HOJA = globals().get("_FONDO_HOJA", {})
+
+
+def _mascara(texto, tam, alfa, diag):
+    clave = (texto, tam, alfa, diag)
+    if clave not in _MASCARAS:
+        if len(_MASCARAS) >= 6:
+            _MASCARAS.pop(next(iter(_MASCARAS)))
+        _MASCARAS[clave] = _mascara_nueva(texto, tam, alfa, diag)
+    return _MASCARAS[clave]
+
+
+def _mascara_nueva(texto, tam, alfa, diag):
+    """Capa de la marca (solo transparencia, un canal) ya girada 30°. Se guarda en memoria: girar la capa es lo más
+    lento de poner la marca y es igual para todas las imágenes del mismo tamaño."""
     from PIL import Image, ImageDraw
-    base = img.convert("RGBA")
-    w, h = base.size
-    tam = tam or max(14, int(min(w, h) / 22))
     f = _fuente(tam)
-    medida = ImageDraw.Draw(base).textbbox((0, 0), texto, font=f)
+    medida = ImageDraw.Draw(Image.new("L", (1, 1))).textbbox((0, 0), texto, font=f)
     tw, th = medida[2] - medida[0], medida[3] - medida[1]
-    diag = int(math.hypot(w, h))
-    capa = Image.new("RGBA", (diag, diag), (0, 0, 0, 0))
+    capa = Image.new("L", (diag, diag), 0)
     d = ImageDraw.Draw(capa)
-    alfa = int(255 * opacidad)
     paso_x, paso_y = int(tw * 1.7), int(th * 6)
     for k, y in enumerate(range(0, diag, paso_y)):
         for x in range(-paso_x + (k % 2) * paso_x // 2, diag, paso_x):
-            d.text((x, y), texto, font=f, fill=color + (alfa,))
-    capa = capa.rotate(30, resample=Image.BICUBIC)
+            d.text((x, y), texto, font=f, fill=alfa)
+    return capa.rotate(30, resample=Image.BICUBIC)
+
+
+def sobre_imagen(img, color=(128, 140, 145), opacidad=0.10, tam=None, texto=MARCA_CORTA):
+    """Devuelve la imagen con el texto de la marca repetido en diagonal (semitransparente, no tapa los datos)."""
+    from PIL import Image
+    base = img.convert("RGB")
+    w, h = base.size
+    tam = tam or max(14, int(min(w, h) / 22) // 6 * 6)  # en pasos de 6 px, para reutilizar la capa
+    diag = -(-int(math.hypot(w, h)) // 128) * 128  # redondeado: imágenes de tamaño parecido comparten la capa
+    capa = _mascara(texto, tam, int(255 * opacidad), diag)
     x0, y0 = (diag - w) // 2, (diag - h) // 2
-    base.alpha_composite(capa.crop((x0, y0, x0 + w, y0 + h)))
-    return base.convert("RGB")
+    base.paste(Image.new("RGB", (w, h), tuple(color)), (0, 0), capa.crop((x0, y0, x0 + w, y0 + h)))
+    return base
 
 
 def png_con_marca(png_bytes, **kw):
@@ -81,6 +101,8 @@ def png_con_marca(png_bytes, **kw):
 def fondo_hoja_png():
     """Imagen para el fondo de las hojas de Excel (Excel la repite como un mosaico detrás de las celdas, igual que la
     marca de agua de la página). Fondo blanco y texto gris muy claro."""
+    if "png" in _FONDO_HOJA:
+        return _FONDO_HOJA["png"]
     from PIL import Image, ImageDraw
     w, h = 1100, 520
     img = Image.new("RGB", (w, h), (255, 255, 255))
@@ -94,7 +116,8 @@ def fondo_hoja_png():
     img.paste(capa, (0, 0), capa)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    return buf.getvalue()
+    _FONDO_HOJA["png"] = buf.getvalue()
+    return _FONDO_HOJA["png"]
 
 
 # ---------------------------------------------------------------
