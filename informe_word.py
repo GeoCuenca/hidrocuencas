@@ -197,6 +197,7 @@ COLORES_ENSO = {"El Niño": "#E57373", "La Niña": "#5C7CE0", "Neutral": "#B8C7C
 COLORES_VAR = {"precipitacion": ("#2FA7B8", "#E0A030"), "temperatura": ("#E57373", "#5C7CE0"),
                "radiacion": ("#E0B030", "#7A6BD0")}
 MAPAS_CALOR = {"precipitacion": "BrBG", "temperatura": "RdBu_r", "radiacion": "PuOr_r"}
+DPI = 300  # resolución de las gráficas: nítidas al imprimir y al ampliar en Word
 COLORES_T = ["#9BD5E0", "#38B6CC", "#2F8FC8", "#5C6FD8", "#8E5CC8", "#C8588E", "#E0A030", "#C47A10"]
 
 
@@ -212,7 +213,7 @@ def _plt():
 
 def _figura(ancho=7.0, alto=3.6):
     plt = _plt()
-    fig, ax = plt.subplots(figsize=(ancho, alto), dpi=160)
+    fig, ax = plt.subplots(figsize=(ancho, alto), dpi=DPI)
     return plt, fig, ax
 
 
@@ -269,7 +270,7 @@ def grafica_hipsometrica_absoluta(res):
 
 def grafica_horton(red):
     plt = _plt()
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.0, 3.0), dpi=160)
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.0, 3.0), dpi=DPI)
     ords = [f["orden"] for f in red["por_orden"]]
     a1.bar(ords, [f["numero"] for f in red["por_orden"]], color="#1D6E8C")
     a1.set_yscale("log")
@@ -323,7 +324,7 @@ def grafica_variabilidad(serie, var, norm, tend, fases):
     d["anom"] = d[col] - norm
     d["media5"] = d["anom"].rolling(5, center=True, min_periods=5).mean()
     plt = _plt()
-    fig, (ax0, ax) = plt.subplots(2, 1, figsize=(7.0, 3.9), dpi=160, sharex=True,
+    fig, (ax0, ax) = plt.subplots(2, 1, figsize=(7.0, 3.9), dpi=DPI, sharex=True,
                                   gridspec_kw={"height_ratios": [0.6, 6], "hspace": 0.05})
     for a, fase in ((int(a), fases.get(int(a), ("Sin dato",))[0]) for a in d["anio"]):
         ax0.bar(a, 1, width=0.9, color=COLORES_ENSO.get(fase, "#EEEEEE"))
@@ -371,7 +372,8 @@ def grafica_mapa_calor(mensual, var):
         z[int(r["mes"]) - 1, anios.index(r["anio"])] = r["anom"]
     lim = float(np.nanquantile(np.abs(z), 0.97)) or 1.0
     plt, fig, ax = _figura(7.0, 3.0)
-    im = ax.pcolormesh(np.arange(len(anios) + 1), np.arange(13), z, cmap=MAPAS_CALOR[var], vmin=-lim, vmax=lim)
+    im = ax.pcolormesh(np.arange(len(anios) + 1), np.arange(13), z, cmap=MAPAS_CALOR[var], vmin=-lim, vmax=lim,
+                       edgecolors="white", linewidth=0.4)  # cada casilla es un mes: se separan para que se lean
     ax.set_yticks(np.arange(12) + 0.5)
     ax.set_yticklabels(["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"], fontsize=7)
     ax.invert_yaxis()
@@ -416,7 +418,7 @@ def grafica_idf(eq, periodos, d_max, log=False):
 def grafica_simulacion(sim):
     """Hietograma invertido arriba (lluvia total y efectiva) e hidrograma abajo, con el mismo eje de tiempo."""
     plt = _plt()
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(7.0, 4.6), dpi=160, sharex=True,
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(7.0, 4.6), dpi=DPI, sharex=True,
                                  gridspec_kw={"height_ratios": [1.2, 2], "hspace": 0.08})
     dt = sim["t_h"][1] - sim["t_h"][0]
     t0 = [i * dt for i in range(len(sim["hiet"]))]
