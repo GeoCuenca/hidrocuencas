@@ -130,6 +130,8 @@ FUENTES_DATOS = [
     ("Global Watersheds / MERIT-Hydro", "Cuenca de referencia para comparar las cuencas buscadas",
      "Uso académico; citar a Heberger (2022) y Yamazaki et al. (2019)"),
     ("NASA POWER", "Clima medio mensual; temperatura y radiación anuales", "Libre; citar a NASA POWER Project"),
+    ("Sentinel-2 cloudless 2020 (EOX, s2maps.eu)", "Imagen satelital sobre el relieve en la simulación 3D",
+     "CC BY-NC-SA 4.0; citar a EOX IT Services GmbH y Copernicus Sentinel"),
     ("NASA GPM IMERG", "Lluvia diaria: variabilidad, curvas IDF y simulación", "Libre; citar a NASA GPM IMERG"),
     ("NOAA CPC — ONI", "Años El Niño y La Niña", "Dominio público; citar a la NOAA CPC"),
     ("DANE — DIVIPOLA y MGN 2025", "Buscador de municipios y centros poblados; zonas urbanas y manzanas",
