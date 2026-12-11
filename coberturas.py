@@ -379,10 +379,20 @@ def cn_cuenca(red, en_colombia=True):
     peso = malla["peso"]
     avisos, fuentes = [], []
 
+    # Los dos servicios oficiales (coberturas del IDEAM y suelos del IGAC) se consultan al mismo tiempo: cada uno
+    # tarda varios segundos en responder y no dependen uno del otro
+    fut_cob = fut_sue = None
+    if en_colombia:
+        from concurrent.futures import ThreadPoolExecutor
+        grupo_hilos = ThreadPoolExecutor(max_workers=2)
+        fut_cob = grupo_hilos.submit(coberturas_ideam, malla)
+        fut_sue = grupo_hilos.submit(suelos_igac, malla)
+        grupo_hilos.shutdown(wait=False)
+
     cob = None
     if en_colombia:
         try:
-            cob = coberturas_ideam(malla)
+            cob = fut_cob.result()
             if cob is not None:
                 fuentes.append("ideam")
         except Exception as ex:
@@ -395,7 +405,7 @@ def cn_cuenca(red, en_colombia=True):
     sue = None
     if en_colombia:
         try:
-            sue = suelos_igac(malla)
+            sue = fut_sue.result()
             if sue is not None:
                 fuentes.append("igac")
         except Exception as ex:
