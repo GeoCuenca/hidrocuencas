@@ -1382,7 +1382,7 @@ MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
-def _mapas_cache(_res, _red, clave, nombre, lugar, con_numeros=True, version=4):
+def _mapas_cache(_res, _red, clave, nombre, lugar, con_numeros=True, version=5):
     """PNG de los mapas de elevaciones y de la red de drenaje. «clave» identifica la cuenca y el umbral (_res y _red
     no se usan como clave porque son grandes)."""
     import delineacion
