@@ -92,6 +92,43 @@ def _mostrar_tiempos():
 
 
 # ---------------------------------------------------------------
+# 0b. ARCHIVOS YA ARMADOS (Excel y Word): se guardan en memoria del servidor y se reutilizan mientras los datos de
+#     entrada sean los mismos, para no rehacer el archivo en cada clic de la página
+# ---------------------------------------------------------------
+@st.cache_resource(show_spinner=False)
+def _almacen_archivos():
+    import collections
+    import threading
+    return {"datos": collections.OrderedDict(), "candado": threading.Lock()}
+
+
+def archivo_memo(tipo, fabrica, *partes, maximo=24, guardar=lambda r: True):
+    """Devuelve fabrica() y la recuerda con una huella (SHA-1) de todo lo que entra al archivo («partes»). Si algo no
+    se puede serializar para la huella, el archivo se arma sin guardarlo."""
+    import hashlib
+    import pickle
+    try:
+        # la huella incluye la fecha de modificación de los módulos: si se publica código nuevo, el archivo se rehace
+        codigo = tuple(sorted((f.name, f.stat().st_mtime) for f in Path(__file__).parent.glob("*.py")))
+        clave = (tipo, hashlib.sha1(pickle.dumps((partes, codigo), protocol=4)).hexdigest())
+    except Exception:
+        return fabrica()
+    alm = _almacen_archivos()
+    with alm["candado"]:
+        if clave in alm["datos"]:
+            alm["datos"].move_to_end(clave)
+            return alm["datos"][clave]
+    resultado = fabrica()
+    if guardar(resultado):
+        with alm["candado"]:
+            alm["datos"][clave] = resultado
+            del_tipo = [k for k in alm["datos"] if k[0] == tipo]
+            while len(del_tipo) > maximo:
+                alm["datos"].pop(del_tipo.pop(0))
+    return resultado
+
+
+# ---------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILO
 # ---------------------------------------------------------------
 st.set_page_config(page_title="GeoCuenca", page_icon="💧", layout="wide",
@@ -549,7 +586,12 @@ def bloque_informe_word(cuenca):
                           "suelos para el número de curva)."):
             with st.spinner("Preparando el informe en Word: morfometría, clima, mapas, red de drenaje y lluvia y "
                             "escorrentía…"):
-                st.session_state[clave] = preparar_informe_word(cuenca)
+                cid = cuenca["id"]
+                st.session_state[clave] = archivo_memo(
+                    "docx", lambda: preparar_informe_word(cuenca),
+                    cuenca, st.session_state.get(f"sim_elegido_{cid}"), umbral_elegido(cuenca), numeros_elegidos(cuenca),
+                    str(__import__("datetime").date.today()),
+                    maximo=8, guardar=lambda r: r[0] is not None and not any(a.startswith("No se") for a in r[1]))
         if clave in st.session_state:
             datos, avisos = st.session_state[clave]
             if datos:
@@ -1538,8 +1580,10 @@ def bloque_descargas(cuenca, params, indices, res, red):
     with c1:
         st.download_button(
             "⬇️ Morfometría con mapas y gráficas (Excel)",
-            exportar.libro_morfometria(cuenca, params, indices, res, red, mapas=mapas, comparacion=comp,
-                                       fuentes=fuentes_informe(indices, res, comp)),
+            archivo_memo("xlsx_morfometria",
+                         lambda: exportar.libro_morfometria(cuenca, params, indices, res, red, mapas=mapas,
+                                                            comparacion=comp, fuentes=fuentes_informe(indices, res, comp)),
+                         cuenca, params, indices, res, red, mapas, comp),
             file_name=f'{cuenca["id"]}_morfometria.xlsx', mime=MIME_XLSX, type="primary", use_container_width=True,
             help="Hojas: Resumen, Mapas (elevaciones y red de drenaje), Parámetros, Índices, Curva hipsométrica con "
                  "gráficas, Red de drenaje con gráficas, verificaciones (QGIS y Global Watersheds) y fuentes.")
@@ -1863,8 +1907,10 @@ def seccion_variabilidad(cuenca, punto):
                "informe.")
     if exportar:
         try:
-            libro = exportar.libro_variabilidad(cuenca, punto, serie, mensual, normales, tendencias, fases, resumen,
-                                                url, variabilidad.REFERENCIAS)
+            libro = archivo_memo("xlsx_variabilidad",
+                                 lambda: exportar.libro_variabilidad(cuenca, punto, serie, mensual, normales, tendencias,
+                                                                     fases, resumen, url, variabilidad.REFERENCIAS),
+                                 cuenca, punto, serie, mensual, normales, tendencias, fases, resumen, url)
             st.download_button("⬇️ Descargar la variabilidad climática (Excel)", data=libro,
                                file_name=f'{cuenca["id"]}_variabilidad_climatica.xlsx',
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -2703,9 +2749,12 @@ def seccion_lluvia(cuenca):
             st.markdown(f"- {r}")
 
     if eq and exportar is not None:
-        st.download_button("⬇️ Descargar curvas IDF y simulación (Excel)", exportar.libro_lluvia(
-            cuenca, origen, maximos if modo != opciones[2] else None, g, p24 or {}, eq, tabla, sim, parametros_sim,
-            hidrologia.REFERENCIAS), file_name=f"{cid}_lluvia_escorrentia.xlsx", type="primary",
+        _maximos = maximos if modo != opciones[2] else None
+        st.download_button("⬇️ Descargar curvas IDF y simulación (Excel)", archivo_memo(
+            "xlsx_lluvia", lambda: exportar.libro_lluvia(cuenca, origen, _maximos, g, p24 or {}, eq, tabla, sim,
+                                                         parametros_sim, hidrologia.REFERENCIAS),
+            cuenca, origen, _maximos, g, p24, eq, tabla, sim, parametros_sim), file_name=f"{cid}_lluvia_escorrentia.xlsx",
+            type="primary",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
