@@ -22,7 +22,7 @@ import numpy as np
 
 
 def datos_escena(res, dem, lat_norte, lon_oeste, res_lat, res_lon, red_sim, umbral_canal_km2=0.5,
-                 n_trayectorias=520, lado_max=230, semilla=7):
+                 n_trayectorias=520, lado_max=250, semilla=7):
     red = res["_red"]
     cel, rec, area = red["celdas"], red["receptor"], red["area_km2"]
     cols = red["cols"]
@@ -117,7 +117,7 @@ def fin_animacion(sim):
 
 
 def html_escena(escena, sim, caudales, areas, velocidad_kmh, titulo, nota):
-    datos = {k: v for k, v in escena.items() if k != "geo"}
+    datos = dict(escena)  # «geo» se usa para colocar la imagen satelital sobre el relieve
     n = fin_animacion(sim)
     datos["piezas"] = [dict(p, a=round(max(a, 1e-3), 3), q=[int(round(v * 100)) for v in q[:n]])
                        for p, q, a in zip(escena["piezas"], caudales, areas)]
