@@ -12,8 +12,10 @@ Navegación en 3 pantallas (cada una ocupa toda la ventana):
 Ejecutar con:   streamlit run app.py
 """
 
+import functools
 import json
 import math
+import time
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +46,50 @@ except ImportError:
 # Recargar los módulos propios en cada ejecución: así los cambios publicados se ven sin reiniciar la app
 for _modulo in (calculos, clima_nasa, delineacion, estilo, hidrologia, escena3d, coberturas, urbano, variabilidad, geocodificar, informe, marca, metodos) + ((exportar,) if exportar else ()):
     importlib.reload(_modulo)
+
+# ---------------------------------------------------------------
+# 0. CRONÓMETRO (diagnóstico de velocidad): con ?tiempos=1 en la dirección se muestra al final cuánto tardó cada parte
+# ---------------------------------------------------------------
+_T0 = time.perf_counter()
+_TIEMPOS = []
+
+
+def _cronometrar(f, nombre=None):
+    if getattr(f, "_cronometrada", False):
+        return f
+    etiqueta = nombre or f.__name__
+
+    @functools.wraps(f)
+    def g(*a, **k):
+        t = time.perf_counter()
+        try:
+            return f(*a, **k)
+        finally:
+            _TIEMPOS.append((etiqueta, time.perf_counter() - t))
+    g._cronometrada = True
+    return g
+
+
+def _cronometrar_modulo(modulo, prefijo, nombres=None):
+    import inspect
+    for n, f in list(vars(modulo).items()):
+        if inspect.isfunction(f) and f.__module__ == modulo.__name__ and (nombres is None or n in nombres):
+            setattr(modulo, n, _cronometrar(f, f"{prefijo}.{n}"))
+
+
+def _mostrar_tiempos():
+    if st.query_params.get("tiempos") != "1":
+        return
+    total = time.perf_counter() - _T0
+    agg = {}
+    for n, s in _TIEMPOS:
+        c, acum = agg.get(n, (0, 0.0))
+        agg[n] = (c + 1, acum + s)
+    filas = sorted(({"Parte": n, "Llamadas": c, "Tiempo (s)": round(s, 3)} for n, (c, s) in agg.items()),
+                   key=lambda r: -r["Tiempo (s)"])
+    with st.expander(f"⏱️ Tiempos de esta ejecución: {total:.2f} s", expanded=True):
+        st.dataframe(pd.DataFrame(filas[:60]), use_container_width=True, hide_index=True)
+
 
 # ---------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILO
@@ -2781,6 +2827,26 @@ def dialogo_comentarios(cuenca=None, seccion=None):
                f"[abrir un issue]({URL_ISSUES}).")
 
 
+if st.query_params.get("tiempos") == "1":
+    for _n in [n for n, f in list(globals().items()) if callable(f) and getattr(f, "__module__", "") == "__main__"
+               and not n.startswith("_") and not isinstance(f, type)]:
+        globals()[_n] = _cronometrar(globals()[_n])
+    FUNCIONES_SECCION = {k: globals()[f.__name__] for k, f in FUNCIONES_SECCION.items()}
+    for _m, _p in ((exportar, "exportar"), (informe, "informe"), (delineacion, "delineacion"), (hidrologia, "hidrologia"),
+                   (urbano, "urbano"), (coberturas, "coberturas"), (variabilidad, "variabilidad"), (marca, "marca"),
+                   (escena3d, "escena3d"), (clima_nasa, "clima_nasa")):
+        if _m:
+            _cronometrar_modulo(_m, _p)
+    import informe_word as _iw
+    importlib.reload(_iw)
+    _cronometrar_modulo(_iw, "informe_word")
+    _iw._cronometrado = True
+else:
+    import sys as _sys
+    if getattr(_sys.modules.get("informe_word"), "_cronometrado", False):
+        importlib.reload(_sys.modules["informe_word"])
+        _sys.modules["informe_word"]._cronometrado = False
+
 # ---------------------------------------------------------------
 # 7. ¿QUÉ PANTALLA SE MUESTRA?
 # ---------------------------------------------------------------
@@ -2794,3 +2860,4 @@ elif sec not in SECCIONES:
     pantalla_menu(por_id[cid])
 else:
     pantalla_seccion(por_id[cid], sec)
+_mostrar_tiempos()
