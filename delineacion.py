@@ -73,7 +73,22 @@ def descargar_dem(lat, lon, radio_grados):
     return descargar_ventana(lon - radio_grados, lat - radio_grados, lon + radio_grados, lat + radio_grados)
 
 
+_VENTANAS = globals().get("_VENTANAS", {})  # sobrevive al importlib.reload de app.py
+
+
 def descargar_ventana(oeste, sur, este, norte, factor=1):
+    """Igual que _descargar_ventana, pero recuerda las 3 últimas ventanas leídas: la delimitación, la red de drenaje y
+    la escena 3D leen la misma ventana del DEM y así no se descarga dos veces. Devuelve una copia del arreglo."""
+    clave = (round(oeste, 7), round(sur, 7), round(este, 7), round(norte, 7), factor)
+    if clave not in _VENTANAS:
+        if len(_VENTANAS) >= 3:
+            _VENTANAS.pop(next(iter(_VENTANAS)))
+        _VENTANAS[clave] = _descargar_ventana(oeste, sur, este, norte, factor)
+    dem, *resto = _VENTANAS[clave]
+    return (dem.copy(), *resto[:-1], list(resto[-1]))
+
+
+def _descargar_ventana(oeste, sur, este, norte, factor=1):
     """Lee la ventana (oeste, sur, este, norte) del Copernicus DEM. Con factor > 1 la lee a una resolución factor
     veces más gruesa, promediando las celdas de 30 m (para cuencas grandes que no caben en memoria a 30 m).
     Los tiles que no existen (mar) se omiten. Devuelve (dem, lat_norte, lon_oeste, res_lat, res_lon, urls)."""
@@ -172,32 +187,45 @@ def comparar_con_referencia(res, ref):
 # 2-4. HIDROLOGÍA SOBRE EL DEM
 # ---------------------------------------------------------------
 def rellenar_depresiones(dem, nodata_mask):
-    """Priority-Flood + ε (Barnes, Lehman y Mulla, 2014). Garantiza que toda celda drene."""
+    """Priority-Flood + ε (Barnes, Lehman y Mulla, 2014). Garantiza que toda celda drene.
+    Se trabaja con listas planas de Python y un borde de celdas «cerradas» alrededor de la ventana (no hace falta
+    revisar los límites en cada vecino): el resultado es idéntico al de la versión celda a celda con NumPy, pero
+    varias veces más rápido."""
     filas, cols = dem.shape
-    lleno = dem.copy()
-    cerrado = np.zeros(dem.shape, dtype=bool)
+    C = cols + 2
+    pad = np.full((filas + 2, C), 0.0)
+    pad[1:-1, 1:-1] = dem
+    lleno = pad.ravel().tolist()
+    cerr = np.ones((filas + 2, C), dtype=np.uint8)
+    cerr[1:-1, 1:-1] = 0
     heap = []
     for r in range(filas):
         for c in (0, cols - 1):
-            if not cerrado[r, c]:
-                cerrado[r, c] = True
-                heapq.heappush(heap, (lleno[r, c], r, c))
+            k = (r + 1) * C + c + 1
+            if not cerr[r + 1, c + 1]:
+                cerr[r + 1, c + 1] = 1
+                heap.append((lleno[k], k))
     for c in range(cols):
         for r in (0, filas - 1):
-            if not cerrado[r, c]:
-                cerrado[r, c] = True
-                heapq.heappush(heap, (lleno[r, c], r, c))
-    cerrado |= nodata_mask
+            k = (r + 1) * C + c + 1
+            if not cerr[r + 1, c + 1]:
+                cerr[r + 1, c + 1] = 1
+                heap.append((lleno[k], k))
+    cerr[1:-1, 1:-1] |= nodata_mask.astype(np.uint8)
+    cerrado = bytearray(cerr.ravel().tobytes())
+    heapq.heapify(heap)
+    vecinos = [dr * C + dc for dr, dc in VECINOS]
+    pop, push, sig, inf = heapq.heappop, heapq.heappush, math.nextafter, math.inf
     while heap:
-        z, r, c = heapq.heappop(heap)
-        for dr, dc in VECINOS:
-            rr, cc = r + dr, c + dc
-            if 0 <= rr < filas and 0 <= cc < cols and not cerrado[rr, cc]:
-                cerrado[rr, cc] = True
-                if lleno[rr, cc] <= z:
-                    lleno[rr, cc] = np.nextafter(z, np.inf)
-                heapq.heappush(heap, (lleno[rr, cc], rr, cc))
-    return lleno
+        z, k = pop(heap)
+        for d in vecinos:
+            v = k + d
+            if not cerrado[v]:
+                cerrado[v] = 1
+                if lleno[v] <= z:
+                    lleno[v] = sig(z, inf)
+                push(heap, (lleno[v], v))
+    return np.array(lleno, dtype=dem.dtype).reshape(filas + 2, C)[1:-1, 1:-1].copy()
 
 
 def direccion_d8(lleno, dx_fila, dy):
@@ -235,13 +263,13 @@ def distancia_paso(receptor, filas, cols, dx_fila, dy):
 def acumulacion(lleno, receptor):
     """Número de celdas que drenan a cada celda (incluida ella misma)."""
     orden = np.argsort(lleno.ravel(), kind="stable")[::-1]  # de arriba hacia abajo
-    acum = np.ones(receptor.size, dtype=np.int64)
-    rec = receptor
+    acum = [1] * receptor.size  # listas de Python: el recorrido celda a celda es mucho más rápido que con NumPy
+    rec = receptor.tolist()
     for i in orden.tolist():
         j = rec[i]
         if j >= 0:
             acum[j] += acum[i]
-    return acum, orden
+    return np.array(acum, dtype=np.int64), orden
 
 
 # ---------------------------------------------------------------
