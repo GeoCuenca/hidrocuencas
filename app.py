@@ -128,6 +128,27 @@ def archivo_memo(tipo, fabrica, *partes, maximo=24, guardar=lambda r: True):
     return resultado
 
 
+def _adelantar(*tareas):
+    """Ejecuta en segundo plano funciones con caché (función, argumentos) para que su resultado ya esté guardado
+    cuando la página lo pida. Si algo falla aquí no pasa nada: la página lo vuelve a intentar y muestra el error."""
+    import threading
+    try:
+        from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
+        ctx = get_script_run_ctx()
+    except Exception:
+        return
+
+    def correr(f, a):
+        try:
+            f(*a)
+        except Exception:
+            pass
+    for f, a in tareas:
+        hilo = threading.Thread(target=correr, args=(f, a), daemon=True)
+        add_script_run_ctx(hilo, ctx)
+        hilo.start()
+
+
 # ---------------------------------------------------------------
 # 1. CONFIGURACIÓN Y ESTILO
 # ---------------------------------------------------------------
@@ -2245,11 +2266,12 @@ def seccion_documentos(cuenca):
 # ---------------------------------------------------------------
 @st.cache_data(ttl=7 * 24 * 3600, show_spinner=False)
 def lluvia_imerg_cache(celdas, fin):
-    series, urls = [], []
-    for la, lo in celdas:
-        s, u = hidrologia.serie_diaria(la, lo, fin)
-        series.append(s)
-        urls.append(u)
+    # las celdas se descargan al mismo tiempo (cada consulta a NASA POWER tarda 1–3 s); el orden se conserva
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(6, max(1, len(celdas)))) as grupo:
+        resultados = list(grupo.map(lambda c: hidrologia.serie_diaria(c[0], c[1], fin), celdas))
+    series = [s for s, _ in resultados]
+    urls = [u for _, u in resultados]
     diaria = hidrologia.promedio_areal(series)
     return hidrologia.maximos_anuales(diaria), urls, len(diaria)
 
@@ -2391,6 +2413,19 @@ def seccion_lluvia(cuenca):
     indices = calcular_indices(cuenca_a, red_por_defecto(cuenca))
     tcs = {f["Índice"].replace("Tc — ", ""): f["Valor"] for f in indices
            if f["Grupo"] == "Tiempo de concentración" and f["Valor"] is not None}
+
+    # Las tres consultas lentas de esta sección (lluvia IMERG, CN automático y escena 3D) no dependen una de otra:
+    # se empiezan al mismo tiempo en segundo plano y, más abajo, cada una toma su resultado ya guardado en caché
+    _pc = punto_de_cierre(cuenca)
+    _col = "colombia" in str(cuenca.get("pais", "")).lower()
+    _adelantar(
+        (lluvia_imerg_cache, (tuple(hidrologia.celdas_imerg(res["contorno"])[0]),
+                              f"{datetime.date.today().year - 1}1231")),
+        (cn_auto_cache, (round(_pc[0], 6), round(_pc[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
+                         radio_maximo(cuenca), _col)),
+        (escena_cache, (round(_pc[0], 6), round(_pc[1], 6), radio_snap(cuenca), area_objetivo(cuenca),
+                        radio_maximo(cuenca), round(max(0.5, area / 700), 2), round(max(0.6, math.sqrt(area) / 30), 2),
+                        _col)))
 
     tab_idf, tab_sim, tab_met = st.tabs(["📈 Curvas IDF", "🌊 Simulador de crecientes", "📚 Métodos y fuentes"])
     eq = maximos = g = p24 = tabla = None
